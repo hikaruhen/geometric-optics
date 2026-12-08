@@ -84,11 +84,11 @@ function drawProtractor(x, y) {
       const labelDeg = deg <= 90 ? deg : deg <= 180 ? 180 - deg : deg <= 270 ? deg - 180 : 360 - deg;
       g.appendChild(
         svgText(`${labelDeg}°`, {
-          x: Math.sin(rad) * (R - 21),
-          y: -Math.cos(rad) * (R - 21) + 3.5,
+          x: Math.sin(rad) * (R + 13),
+          y: -Math.cos(rad) * (R + 13) + 3.5,
           'text-anchor': 'middle',
           fill: '#fef08a',
-          'font-size': 8.5,
+          'font-size': 9.5,
           'font-weight': 700,
           class: 'svg-label',
         }),
@@ -205,13 +205,13 @@ export function renderRefractionSvg(svgElTarget, cfg, options = {}) {
       rayG.appendChild(svgEl('line', { x1: ad.centerHitX, y1: -48, x2: ad.centerHitX, y2: 48, stroke: '#94a3b8', 'stroke-width': 1.2, 'stroke-dasharray': '4 4' }));
       svgElTarget.appendChild(rayG);
 
-      // Virtual (apparent) fish
+      // Virtual (apparent) fish — place label to the left and strictly below waterline (y >= 22)
       svgElTarget.appendChild(drawFish(ad.apparentX, ad.apparentDepth, true));
       svgElTarget.appendChild(
         svgText(`視像魚 h'=${Math.round(ad.apparentDepth)}cm`, {
-          x: clamp(ad.apparentX, -240, 230),
-          y: ad.apparentDepth - 18,
-          'text-anchor': 'middle',
+          x: clamp(ad.apparentX - 38, -205, 190),
+          y: Math.max(22, ad.apparentDepth + 4),
+          'text-anchor': 'end',
           fill: '#7dd3fc',
           'font-size': 11.5,
           'font-weight': 800,
@@ -347,11 +347,12 @@ export function renderRefractionSvg(svgElTarget, cfg, options = {}) {
       if (rArr) rayG.appendChild(rArr);
     }
 
+    const intR = cfg.showProtractor ? 148 : 115;
     if (cfg.showIntensity !== false) {
       svgElTarget.appendChild(
         svgText(`反射 ${Math.round(res.reflectance * 100)}%`, {
-          x: clamp(res.reflDir.dx * 115, 24, 240),
-          y: -clamp(res.reflDir.dy * 115, 18, 126),
+          x: clamp(res.reflDir.dx * intR + (cfg.showProtractor ? 14 : 0), 24, 240),
+          y: -clamp(res.reflDir.dy * intR, 18, 134),
           fill: '#fca5a5',
           'font-size': 11,
           'font-weight': 700,
@@ -384,8 +385,8 @@ export function renderRefractionSvg(svgElTarget, cfg, options = {}) {
       if (cfg.showIntensity !== false) {
         svgElTarget.appendChild(
           svgText(`折射 ${Math.round(res.transmittance * 100)}%`, {
-            x: clamp(res.refrDir.dx * 115, 24, 240),
-            y: clamp(-res.refrDir.dy * 115, 24, 134),
+            x: clamp(res.refrDir.dx * intR + (cfg.showProtractor ? 16 : 0), 24, 240),
+            y: clamp(-res.refrDir.dy * intR, 24, 144),
             fill: '#fde047',
             'font-size': 11,
             'font-weight': 700,

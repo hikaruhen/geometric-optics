@@ -1,5 +1,9 @@
 /**
- * Unit C: Prisms & Dispersion (三稜鏡與色散) interactive view & reusable SVG renderer.
+ * Unit C: Prisms & Dispersion (三稜鏡與色散 v2.1) interactive view & reusable SVG renderer.
+ * Supports:
+ *   - Shapes: Single Prism, Double-Prism Focusing (底對底聚光), Double-Prism Recombination (牛頓合光), Rect Slab, Semicircle
+ *   - Independent Second Light Source (光源2) with separate drag/angle handles & optional independent wavelength
+ *   - Right-side white spectrum screen with clean right-margin Red/Violet labels (zero ray overlap)
  */
 
 import { clamp } from '../physics/optics.js';
@@ -13,7 +17,7 @@ import { svgBenchGrid, svgEl, svgPoeBadge, svgRayArrow, svgText } from '../ui/sv
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
-const ROT_HANDLE_R = 76;
+const ROT_HANDLE_R = 72;
 
 function blockRotHandleWorld(block) {
   const rad = (block.angleDeg + 90) * DEG2RAD;
@@ -37,7 +41,6 @@ function drawOpticalBlock(geom, draggable = false) {
       }),
     );
   } else {
-    // Semicircle path: flat diameter pTop -> pBot, arc pBot -> pTop clockwise in SVG
     const d = `M ${geom.pTop.x.toFixed(1)} ${(-geom.pTop.y).toFixed(1)} L ${geom.pBot.x.toFixed(1)} ${(-geom.pBot.y).toFixed(1)} A ${geom.R.toFixed(1)} ${geom.R.toFixed(1)} 0 0 0 ${geom.pTop.x.toFixed(1)} ${(-geom.pTop.y).toFixed(1)} Z`;
     g.appendChild(
       svgEl('path', {
@@ -50,7 +53,6 @@ function drawOpticalBlock(geom, draggable = false) {
   }
 
   if (draggable) {
-    // Center move dot
     g.appendChild(
       svgEl('circle', {
         cx: geom.cx,
@@ -61,7 +63,6 @@ function drawOpticalBlock(geom, draggable = false) {
         'stroke-width': 1.4,
       }),
     );
-    // Outer rotation handle
     const rh = blockRotHandleWorld(geom);
     g.appendChild(
       svgEl('line', {
@@ -69,8 +70,8 @@ function drawOpticalBlock(geom, draggable = false) {
         y1: -geom.cy,
         x2: rh.x,
         y2: -rh.y,
-        stroke: 'rgba(125, 211, 252, 0.35)',
-        'stroke-width': 1.2,
+        stroke: 'rgba(148, 163, 184, 0.35)',
+        'stroke-width': 1.1,
         'stroke-dasharray': '3 3',
       }),
     );
@@ -98,6 +99,76 @@ function drawOpticalBlock(geom, draggable = false) {
   return g;
 }
 
+function drawLaserEmitter(svgElTarget, { x, y, angleDeg, nozzleColor, badgeText, accentColor, draggable }) {
+  const emitterG = svgEl('g', {
+    transform: `translate(${x} ${(-y).toFixed(1)}) rotate(${(-angleDeg).toFixed(1)})`,
+  });
+  emitterG.appendChild(
+    svgEl('rect', {
+      x: -34,
+      y: -11,
+      width: 38,
+      height: 22,
+      rx: 5,
+      fill: '#334155',
+      stroke: accentColor,
+      'stroke-width': 1.6,
+    }),
+  );
+  emitterG.appendChild(
+    svgEl('rect', {
+      x: 1,
+      y: -6,
+      width: 7,
+      height: 12,
+      rx: 2,
+      fill: nozzleColor,
+    }),
+  );
+  if (draggable) {
+    emitterG.appendChild(
+      svgEl('circle', {
+        cx: -16,
+        cy: 0,
+        r: 5.5,
+        fill: 'rgba(250,204,21,0.28)',
+        stroke: '#fef08a',
+        'stroke-width': 1.2,
+      }),
+    );
+  }
+  if (badgeText) {
+    emitterG.appendChild(
+      svgText(badgeText, {
+        x: -16,
+        y: 3.5,
+        'text-anchor': 'middle',
+        fill: '#f8fafc',
+        'font-size': 9.5,
+        'font-weight': 800,
+      }),
+    );
+  }
+  svgElTarget.appendChild(emitterG);
+
+  if (draggable) {
+    const aimR = 54;
+    const rad = angleDeg * DEG2RAD;
+    const ax = x + Math.cos(rad) * aimR;
+    const ay = y + Math.sin(rad) * aimR;
+    svgElTarget.appendChild(
+      svgEl('circle', {
+        cx: ax,
+        cy: -ay,
+        r: 5.5,
+        fill: 'rgba(56, 189, 248, 0.25)',
+        stroke: accentColor,
+        'stroke-width': 1.4,
+      }),
+    );
+  }
+}
+
 /**
  * Reusable pure SVG renderer for Unit C: Prisms & Dispersion (Exploration + Quiz Level 5).
  */
@@ -113,20 +184,36 @@ export function renderPrismSvg(svgElTarget, scene, options = {}) {
   svgElTarget.innerHTML = '';
   svgElTarget.appendChild(svgBenchGrid(0.18));
 
+  // Optical axis guide in double-focus mode to clearly illustrate convex-lens-like focusing
+  if (scene.shape === PRISM_SHAPES.DOUBLE_FOCUS) {
+    svgElTarget.appendChild(
+      svgEl('line', {
+        x1: -315,
+        y1: 0,
+        x2: 315,
+        y2: 0,
+        stroke: '#64748b',
+        'stroke-width': 1.3,
+        'stroke-dasharray': '6 5',
+      }),
+    );
+  }
+
   // Optical blocks
   for (const geom of scene.blocks) {
     svgElTarget.appendChild(drawOpticalBlock(geom, draggable));
   }
 
-  // Right-side White Spectrum Screen
-  const screenVisible = showScreen && (scene.shape === PRISM_SHAPES.PRISM || scene.shape === PRISM_SHAPES.DOUBLE_PRISM);
+  // Right-side White Spectrum Screen (x = scene.screenX, default 224 -> spacious clean right margin [242..316])
+  const screenVisible =
+    showScreen && (scene.shape === PRISM_SHAPES.PRISM || scene.shape === PRISM_SHAPES.DOUBLE_PRISM);
   if (screenVisible) {
     const sx = scene.screenX;
     svgElTarget.appendChild(
       svgEl('rect', {
         x: sx,
         y: -145,
-        width: 14,
+        width: 12,
         height: 290,
         rx: 3,
         fill: '#e2e8f0',
@@ -137,13 +224,15 @@ export function renderPrismSvg(svgElTarget, scene, options = {}) {
 
     if (showDispersion && scene.screenHits.length > 0) {
       if (scene.recombinedWhite) {
-        const avgY = scene.screenHits.reduce((acc, h) => acc + h.y, 0) / scene.screenHits.length;
+        const primaryHits = scene.screenHits.filter((h) => h.source === 1);
+        const hitsToAvg = primaryHits.length > 0 ? primaryHits : scene.screenHits;
+        const avgY = hitsToAvg.reduce((acc, h) => acc + h.y, 0) / hitsToAvg.length;
         svgElTarget.appendChild(
           svgEl('ellipse', {
-            cx: sx + 7,
+            cx: sx + 6,
             cy: -avgY,
-            rx: 6,
-            ry: 16,
+            rx: 5.5,
+            ry: 14,
             fill: '#ffffff',
             stroke: '#fde047',
             'stroke-width': 1.5,
@@ -151,8 +240,9 @@ export function renderPrismSvg(svgElTarget, scene, options = {}) {
         );
         svgElTarget.appendChild(
           svgText('合回白光', {
-            x: sx + 22,
+            x: sx + 18,
             y: -avgY + 4,
+            'text-anchor': 'start',
             fill: '#ffffff',
             'font-size': 11.5,
             'font-weight': 800,
@@ -163,23 +253,27 @@ export function renderPrismSvg(svgElTarget, scene, options = {}) {
         for (const h of scene.screenHits) {
           svgElTarget.appendChild(
             svgEl('rect', {
-              x: sx + 2,
+              x: sx + 1.5,
               y: -h.y - 3.5,
-              width: 10,
+              width: 9,
               height: 7,
               rx: 2,
               fill: h.color,
             }),
           );
         }
-        if (scene.lightMode === 'white' && scene.screenHits.length >= 2) {
-          const redHit = scene.screenHits[0];
-          const vioHit = scene.screenHits[scene.screenHits.length - 1];
+        // Place Red & Violet comparison labels cleanly in the RIGHT margin of the screen (zero ray overlap!)
+        const src1Hits = scene.screenHits.filter((h) => h.source === 1);
+        if (scene.lightMode === 'white' && src1Hits.length >= 2) {
+          const redHit = src1Hits[0];
+          const vioHit = src1Hits[src1Hits.length - 1];
+          const redY = clamp(-redHit.y - 2, -140, 128);
+          const vioY = Math.max(redY + 18, clamp(-vioHit.y + 8, -122, 148));
           svgElTarget.appendChild(
             svgText('紅：偏折小/快', {
-              x: sx - 8,
-              y: clamp(-redHit.y - 24, -148, 148),
-              'text-anchor': 'end',
+              x: sx + 17,
+              y: redY,
+              'text-anchor': 'start',
               fill: '#fca5a5',
               'font-size': 10.5,
               'font-weight': 800,
@@ -188,9 +282,9 @@ export function renderPrismSvg(svgElTarget, scene, options = {}) {
           );
           svgElTarget.appendChild(
             svgText('紫：偏折大/慢', {
-              x: sx - 8,
-              y: clamp(-vioHit.y + 22, -138, 152),
-              'text-anchor': 'end',
+              x: sx + 17,
+              y: vioY,
+              'text-anchor': 'start',
               fill: '#d8b4fe',
               'font-size': 10.5,
               'font-weight': 800,
@@ -202,75 +296,125 @@ export function renderPrismSvg(svgElTarget, scene, options = {}) {
     }
   }
 
-  // Traced rays
+  // Traced rays helper for both Source 1 and Source 2
   const rayG = svgEl('g', { class: 'ray-layer' });
   const isWhite = scene.lightMode === 'white';
 
-  // Draw crisp unified white incident beam up to first surface hit!
-  if (isWhite && scene.tracedBeams.length > 0 && scene.tracedBeams[0].segments.length > 0) {
-    const seg0 = scene.tracedBeams[0].segments[0];
-    rayG.appendChild(
-      svgEl('line', {
-        x1: seg0.from.x,
-        y1: -seg0.from.y,
-        x2: seg0.to.x,
-        y2: -seg0.to.y,
-        stroke: '#f8fafc',
-        'stroke-width': 3.6,
-      }),
-    );
-    const incArr = svgRayArrow(seg0.from, seg0.to, 0.52, '#f8fafc', 5.6);
-    if (incArr) rayG.appendChild(incArr);
-  }
+  const drawBeamGroup = (beams) => {
+    if (!beams || beams.length === 0) return;
 
-  if (showDispersion) {
-    for (const beam of scene.tracedBeams) {
-      beam.segments.forEach((seg, idx) => {
-        if (isWhite && idx === 0) return; // already drawn as crisp white incident beam
-        // Clip exiting ray at white screen if visible
-        let toX = seg.to.x;
-        let toY = seg.to.y;
-        if (screenVisible && !seg.isReflection && seg.from.x < scene.screenX && seg.to.x > scene.screenX) {
-          const t = (scene.screenX - seg.from.x) / (seg.to.x - seg.from.x);
-          toX = scene.screenX;
-          toY = seg.from.y + t * (seg.to.y - seg.from.y);
-        }
-        rayG.appendChild(
-          svgEl('line', {
-            x1: seg.from.x,
-            y1: -seg.from.y,
-            x2: toX,
-            y2: -toY,
-            stroke: beam.color,
-            'stroke-width': isWhite ? 1.9 : 2.6,
-            opacity: (seg.intensity ?? 1).toFixed(2),
-          }),
-        );
-        if (!seg.isReflection && idx === beam.segments.length - 1 && (!isWhite || beam.id === 'red' || beam.id === 'violet')) {
-          const arr = svgRayArrow(seg.from, { x: toX, y: toY }, 0.48, beam.color, 4.6);
-          if (arr) rayG.appendChild(arr);
-        }
-      });
+    // Unified crisp white incident beam up to first hit
+    if (isWhite && beams[0].segments.length > 0) {
+      const seg0 = beams[0].segments[0];
+      rayG.appendChild(
+        svgEl('line', {
+          x1: seg0.from.x,
+          y1: -seg0.from.y,
+          x2: seg0.to.x,
+          y2: -seg0.to.y,
+          stroke: '#f8fafc',
+          'stroke-width': 3.5,
+        }),
+      );
+      const incArr = svgRayArrow(seg0.from, seg0.to, 0.52, '#f8fafc', 5.4);
+      if (incArr) rayG.appendChild(incArr);
     }
-  } else if (!isWhite) {
-    // Even in POE hidden mode, show incoming monochromatic/5-beam up to first surface
-    for (const beam of scene.tracedBeams) {
-      if (beam.segments.length > 0) {
-        const s0 = beam.segments[0];
-        rayG.appendChild(
-          svgEl('line', {
-            x1: s0.from.x,
-            y1: -s0.from.y,
-            x2: s0.to.x,
-            y2: -s0.to.y,
-            stroke: beam.color,
-            'stroke-width': 2.6,
-          }),
-        );
+
+    if (showDispersion) {
+      for (const beam of beams) {
+        beam.segments.forEach((seg, idx) => {
+          if (isWhite && idx === 0) return;
+          let toX = seg.to.x;
+          let toY = seg.to.y;
+          if (screenVisible && !seg.isReflection && seg.from.x < scene.screenX && seg.to.x > scene.screenX) {
+            const t = (scene.screenX - seg.from.x) / (seg.to.x - seg.from.x);
+            toX = scene.screenX;
+            toY = seg.from.y + t * (seg.to.y - seg.from.y);
+          }
+          rayG.appendChild(
+            svgEl('line', {
+              x1: seg.from.x,
+              y1: -seg.from.y,
+              x2: toX,
+              y2: -toY,
+              stroke: beam.color,
+              'stroke-width': isWhite ? 1.85 : 2.6,
+              opacity: (seg.intensity ?? 1).toFixed(2),
+            }),
+          );
+          if (
+            !seg.isReflection &&
+            idx === beam.segments.length - 1 &&
+            (!isWhite || beam.id === 'red' || beam.id === 'violet')
+          ) {
+            const arr = svgRayArrow(seg.from, { x: toX, y: toY }, 0.46, beam.color, 4.5);
+            if (arr) rayG.appendChild(arr);
+          }
+        });
+      }
+    } else if (!isWhite) {
+      for (const beam of beams) {
+        if (beam.segments.length > 0) {
+          const s0 = beam.segments[0];
+          rayG.appendChild(
+            svgEl('line', {
+              x1: s0.from.x,
+              y1: -s0.from.y,
+              x2: s0.to.x,
+              y2: -s0.to.y,
+              stroke: beam.color,
+              'stroke-width': 2.6,
+            }),
+          );
+        }
       }
     }
+  };
+
+  drawBeamGroup(scene.tracedBeams);
+  if (scene.laser2Enabled) {
+    drawBeamGroup(scene.tracedBeams2);
   }
   svgElTarget.appendChild(rayG);
+
+  // Convergence / Focus Point Marker when Dual Light Sources converge!
+  if (showDispersion && scene.laser2Enabled && scene.focusPoint) {
+    const fp = scene.focusPoint;
+    const fg = svgEl('g', { class: 'prism-focus-point' });
+    fg.appendChild(
+      svgEl('circle', {
+        cx: fp.x,
+        cy: -fp.y,
+        r: 10,
+        fill: 'rgba(250, 204, 21, 0.2)',
+        stroke: '#facc15',
+        'stroke-width': 1.6,
+        'stroke-dasharray': '3 2',
+      }),
+    );
+    fg.appendChild(
+      svgEl('circle', {
+        cx: fp.x,
+        cy: -fp.y,
+        r: 3.8,
+        fill: '#fef08a',
+        stroke: '#0f172a',
+        'stroke-width': 1,
+      }),
+    );
+    fg.appendChild(
+      svgText('聚光點', {
+        x: clamp(fp.x, -260, 260),
+        y: clamp(-fp.y - 16, -145, 145),
+        'text-anchor': 'middle',
+        fill: '#fef08a',
+        'font-size': 12,
+        'font-weight': 800,
+        class: 'svg-label',
+      }),
+    );
+    svgElTarget.appendChild(fg);
+  }
 
   // Optional surface normals
   if (showNormals && showDispersion) {
@@ -291,45 +435,43 @@ export function renderPrismSvg(svgElTarget, scene, options = {}) {
     svgElTarget.appendChild(nG);
   }
 
-  // Draggable Laser Emitter on left
-  const emitterG = svgEl('g', {
-    transform: `translate(${scene.laserX} ${(-scene.laserY).toFixed(1)}) rotate(${(-scene.laserAngleDeg).toFixed(1)})`,
+  // Draggable Laser 1 Emitter
+  const nozzle1 =
+    scene.lightMode === 'white'
+      ? '#f8fafc'
+      : scene.lightMode === 'mono'
+        ? wavelengthToHex(scene.wavelengthNm)
+        : '#fde047';
+  drawLaserEmitter(svgElTarget, {
+    x: scene.laserX,
+    y: scene.laserY,
+    angleDeg: scene.laserAngleDeg,
+    nozzleColor: nozzle1,
+    badgeText: scene.laser2Enabled ? '1' : '',
+    accentColor: '#cbd5e1',
+    draggable,
   });
-  emitterG.appendChild(svgEl('rect', { x: -34, y: -11, width: 38, height: 22, rx: 5, fill: '#334155', stroke: '#cbd5e1', 'stroke-width': 1.6 }));
-  emitterG.appendChild(
-    svgEl('rect', {
-      x: 1,
-      y: -6,
-      width: 7,
-      height: 12,
-      rx: 2,
-      fill: scene.lightMode === 'white' ? '#f8fafc' : scene.lightMode === 'mono' ? wavelengthToHex(scene.wavelengthNm) : '#fde047',
-    }),
-  );
-  if (draggable) {
-    emitterG.appendChild(svgEl('circle', { cx: -16, cy: 0, r: 5, fill: 'rgba(250,204,21,0.3)', stroke: '#fef08a', 'stroke-width': 1.2 }));
-  }
-  svgElTarget.appendChild(emitterG);
 
-  if (draggable) {
-    // Laser angle handle cleanly separated to the right of emitter nozzle
-    const aimR = 54;
-    const rad = scene.laserAngleDeg * DEG2RAD;
-    const ax = scene.laserX + Math.cos(rad) * aimR;
-    const ay = scene.laserY + Math.sin(rad) * aimR;
-    svgElTarget.appendChild(
-      svgEl('circle', {
-        cx: ax,
-        cy: -ay,
-        r: 5.5,
-        fill: 'rgba(56, 189, 248, 0.25)',
-        stroke: '#7dd3fc',
-        'stroke-width': 1.4,
-      }),
-    );
+  // Draggable Laser 2 Emitter (when enabled)
+  if (scene.laser2Enabled) {
+    const nozzle2 =
+      scene.lightMode === 'white'
+        ? '#f8fafc'
+        : scene.lightMode === 'mono'
+          ? wavelengthToHex(scene.laser2WavelengthNm)
+          : '#38bdf8';
+    drawLaserEmitter(svgElTarget, {
+      x: scene.laserX,
+      y: scene.laser2Y,
+      angleDeg: scene.laser2AngleDeg,
+      nozzleColor: nozzle2,
+      badgeText: '2',
+      accentColor: '#38bdf8',
+      draggable,
+    });
   }
 
-  if (poeHidden) svgElTarget.appendChild(svgPoeBadge('課堂提問中：出射色散光譜已隱藏'));
+  if (poeHidden) svgElTarget.appendChild(svgPoeBadge('課堂提問中：出射色散與會聚光路已隱藏'));
 }
 
 export function createPrismView(store, hitLayer) {
@@ -350,26 +492,37 @@ export function createPrismView(store, hitLayer) {
   const lampBadgeEl = document.getElementById('lamp-screen-badge');
   const btnToggleInfo = document.getElementById('btn-toggle-info');
 
-  let mountedLightMode = null;
+  let mountedSig = null;
 
-  function mountControls(lightMode) {
-    if (mountedLightMode === lightMode) return;
-    mountedLightMode = lightMode;
+  function mountControls(cfg) {
+    const isDouble = cfg.shape === PRISM_SHAPES.DOUBLE_FOCUS || cfg.shape === PRISM_SHAPES.DOUBLE_PRISM;
+    const sig = `${cfg.lightMode}|${isDouble ? 'double' : 'single'}`;
+    if (mountedSig === sig) return;
+    mountedSig = sig;
 
     extraDockEl.innerHTML = `
       <div class="dock-group" id="prism-shape-group">
         <button type="button" class="seg-btn" data-pshape="prism">三稜鏡</button>
-        <button type="button" class="seg-btn" data-pshape="double-prism">雙稜鏡</button>
+        <button type="button" class="seg-btn" data-pshape="double-focus" id="prism-btn-double">雙稜鏡</button>
         <button type="button" class="seg-btn" data-pshape="rect">長方磚</button>
         <button type="button" class="seg-btn" data-pshape="semicircle">半圓磚</button>
       </div>
+      ${
+        isDouble
+          ? `<div class="dock-group" id="prism-double-sub" aria-label="雙稜鏡模式">
+               <button type="button" class="seg-btn" data-pshape="double-focus">聚光</button>
+               <button type="button" class="seg-btn" data-pshape="double-prism">合光</button>
+             </div>`
+          : ''
+      }
       <div class="dock-group" id="prism-light-group">
         <button type="button" class="seg-btn" data-plight="white">白光</button>
         <button type="button" class="seg-btn" data-plight="mono">單色</button>
         <button type="button" class="seg-btn" data-plight="five">五道</button>
       </div>
+      <button type="button" id="prism-btn-laser2" class="seg-btn" title="開啟或關閉第二道獨立雷射光源">光源2</button>
       ${
-        lightMode === 'mono'
+        cfg.lightMode === 'mono'
           ? `<div class="core-slider-box">
                <label for="prism-nm-slider" class="core-slider-label">λ</label>
                <input id="prism-nm-slider" class="slider-input" type="range" min="400" max="680" step="5" value="530" aria-label="單色光波長" />
@@ -392,6 +545,20 @@ export function createPrismView(store, hitLayer) {
           <span id="prism-custom-n-val" class="slider-val">1.52</span>
         </label>
       </div>
+      <div class="drawer-section" id="prism-l2-section">
+        <div class="drawer-row-head">
+          <span class="drawer-label">第二光源單色波長</span>
+          <div class="mini-seg" id="prism-l2-wmode">
+            <button type="button" class="mini-seg-btn" data-l2-wmode="same">同光源1</button>
+            <button type="button" class="mini-seg-btn" data-l2-wmode="custom">獨立波長</button>
+          </div>
+        </div>
+        <label class="slider-row" id="prism-l2-nm-row">
+          <span class="slider-label">光源2 λ₂</span>
+          <input id="prism-l2-nm-slider" class="slider-input" type="range" min="400" max="680" step="5" value="430" />
+          <span id="prism-l2-nm-val" class="slider-val">430nm</span>
+        </label>
+      </div>
       <div class="drawer-section">
         <span class="drawer-label">顯示圖層</span>
         <div class="chip-wrap">
@@ -406,9 +573,26 @@ export function createPrismView(store, hitLayer) {
       const b = e.target.closest('[data-pshape]');
       if (b) store.updateBench('prism', { shape: b.dataset.pshape });
     });
+    const doubleSub = extraDockEl.querySelector('#prism-double-sub');
+    if (doubleSub) {
+      doubleSub.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-pshape]');
+        if (b) store.updateBench('prism', { shape: b.dataset.pshape });
+      });
+    }
     extraDockEl.querySelector('#prism-light-group').addEventListener('click', (e) => {
       const b = e.target.closest('[data-plight]');
       if (b) store.updateBench('prism', { lightMode: b.dataset.plight });
+    });
+    extraDockEl.querySelector('#prism-btn-laser2').addEventListener('click', () => {
+      const cur = store.state.config.prism;
+      const nextOn = !cur.laser2Enabled;
+      const patch = { laser2Enabled: nextOn };
+      // Ensure non-overlapping default position when toggling laser 2 on manually
+      if (nextOn && Math.abs(cur.laser2Y - cur.laserY) < 34) {
+        patch.laser2Y = cur.laserY >= 0 ? clamp(cur.laserY - 68, -96, -24) : clamp(cur.laserY + 68, 24, 96);
+      }
+      store.updateBench('prism', patch);
     });
     const nmSlider = extraDockEl.querySelector('#prism-nm-slider');
     if (nmSlider) {
@@ -428,6 +612,16 @@ export function createPrismView(store, hitLayer) {
     extraDrawerEl.querySelector('#prism-custom-n').addEventListener('input', (e) => {
       store.updateBench('prism', { materialId: 'custom', customN: Number(e.target.value) });
     });
+    extraDrawerEl.querySelector('#prism-l2-wmode').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-l2-wmode]');
+      if (b) store.updateBench('prism', { laser2WavelengthMode: b.dataset.l2Wmode });
+    });
+    extraDrawerEl.querySelector('#prism-l2-nm-slider').addEventListener('input', (e) => {
+      store.updateBench('prism', {
+        laser2WavelengthMode: 'custom',
+        laser2WavelengthNm: Number(e.target.value),
+      });
+    });
     extraDrawerEl.querySelector('#prism-btn-screen').addEventListener('click', () => {
       store.updateBench('prism', { showScreen: !store.state.config.prism.showScreen });
     });
@@ -440,14 +634,14 @@ export function createPrismView(store, hitLayer) {
   }
 
   function unmount() {
-    mountedLightMode = null;
+    mountedSig = null;
   }
 
   function syncTargets(cfg, scene) {
     const aimR = 54;
     const rad = cfg.laserAngleDeg * DEG2RAD;
     const aimX = scene.laserX + Math.cos(rad) * aimR;
-    const aimY = scene.laserY + Math.sin(rad) * aimR;
+    const aimY = cfg.laserY + Math.sin(rad) * aimR;
 
     const targets = [
       {
@@ -458,125 +652,135 @@ export function createPrismView(store, hitLayer) {
         wHeight: 36,
         zIndex: 5,
         cursor: 'ns-resize',
-        label: '上下拖曳光源位置',
+        label: '上下拖曳光源 1 位置',
         enabled: true,
         getSnapshot: () => ({ laserY: cfg.laserY }),
         onDrag: (_w, d, snap) => store.updateBench('prism', { laserY: clamp(snap.laserY + d.dy, -105, 105) }),
         onCancel: (snap) => snap && store.updateBench('prism', snap),
+        onNudge: (_dx, dy) => store.updateBench('prism', { laserY: clamp(cfg.laserY + dy, -105, 105) }),
       },
       {
-        id: 'prism-laser-angle',
-        wx: aimX - 16,
-        wy: aimY + 16,
-        wWidth: 32,
-        wHeight: 32,
+        id: 'prism-laser-aim',
+        wx: aimX - 18,
+        wy: aimY + 18,
+        wWidth: 36,
+        wHeight: 36,
         zIndex: 6,
         cursor: 'grab',
-        label: '拖曳調整光源入射角度',
+        label: '拖曳旋轉光源 1 入射角度',
         enabled: true,
         getSnapshot: () => ({ laserAngleDeg: cfg.laserAngleDeg }),
         onDrag: (curWorld) => {
-          const deg = clamp(Math.atan2(curWorld.y - cfg.laserY, Math.max(12, curWorld.x - scene.laserX)) * RAD2DEG, -42, 42);
-          store.updateBench('prism', { laserAngleDeg: Math.round(deg) });
+          const dx = Math.max(12, curWorld.x - scene.laserX);
+          const dy = curWorld.y - cfg.laserY;
+          const deg = clamp(Math.round(Math.atan2(dy, dx) * RAD2DEG), -42, 42);
+          store.updateBench('prism', { laserAngleDeg: deg });
         },
         onCancel: (snap) => snap && store.updateBench('prism', snap),
       },
-      {
-        id: 'prism-block1-move',
-        wx: cfg.block1.cx - 26,
-        wy: cfg.block1.cy + 26,
-        wWidth: 52,
-        wHeight: 52,
-        zIndex: 4,
-        cursor: 'move',
-        label: '拖曳移動光學塊',
-        enabled: true,
-        getSnapshot: () => ({ block1: { ...cfg.block1 } }),
-        onDrag: (_w, d, snap) =>
-          store.updateBench('prism', {
-            block1: {
-              ...snap.block1,
-              cx: clamp(snap.block1.cx + d.dx, -170, 175),
-              cy: clamp(snap.block1.cy + d.dy, -100, 100),
-            },
-          }),
-        onCancel: (snap) => snap && store.updateBench('prism', snap),
-      },
-      (() => {
-        const rh = blockRotHandleWorld(cfg.block1);
-        return {
-          id: 'prism-block1-rot',
-          wx: rh.x - 16,
-          wy: rh.y + 16,
-          wWidth: 32,
-          wHeight: 32,
-          zIndex: 6,
-          cursor: 'grab',
-          label: '拖曳旋轉光學塊角度',
-          enabled: true,
-          getSnapshot: () => ({ block1: { ...cfg.block1 } }),
-          onDrag: (curWorld, _d, snap) => {
-            const ang = Math.atan2(curWorld.y - snap.block1.cy, curWorld.x - snap.block1.cx) * RAD2DEG - 90;
-            store.updateBench('prism', { block1: { ...snap.block1, angleDeg: Math.round(ang) } });
-          },
-          onCancel: (snap) => snap && store.updateBench('prism', snap),
-        };
-      })(),
     ];
 
-    if (cfg.shape === PRISM_SHAPES.DOUBLE_PRISM) {
-      const rh2 = blockRotHandleWorld(cfg.block2);
+    if (cfg.laser2Enabled) {
+      const rad2 = cfg.laser2AngleDeg * DEG2RAD;
+      const aim2X = scene.laserX + Math.cos(rad2) * aimR;
+      const aim2Y = cfg.laser2Y + Math.sin(rad2) * aimR;
+      targets.push(
+        {
+          id: 'prism-laser2-move',
+          wx: scene.laserX - 34,
+          wy: cfg.laser2Y + 18,
+          wWidth: 42,
+          wHeight: 36,
+          zIndex: 5,
+          cursor: 'ns-resize',
+          label: '上下拖曳光源 2 位置',
+          enabled: true,
+          getSnapshot: () => ({ laser2Y: cfg.laser2Y }),
+          onDrag: (_w, d, snap) => store.updateBench('prism', { laser2Y: clamp(snap.laser2Y + d.dy, -105, 105) }),
+          onCancel: (snap) => snap && store.updateBench('prism', snap),
+          onNudge: (_dx, dy) => store.updateBench('prism', { laser2Y: clamp(cfg.laser2Y + dy, -105, 105) }),
+        },
+        {
+          id: 'prism-laser2-aim',
+          wx: aim2X - 18,
+          wy: aim2Y + 18,
+          wWidth: 36,
+          wHeight: 36,
+          zIndex: 6,
+          cursor: 'grab',
+          label: '拖曳旋轉光源 2 入射角度',
+          enabled: true,
+          getSnapshot: () => ({ laser2AngleDeg: cfg.laser2AngleDeg }),
+          onDrag: (curWorld) => {
+            const dx = Math.max(12, curWorld.x - scene.laserX);
+            const dy = curWorld.y - cfg.laser2Y;
+            const deg = clamp(Math.round(Math.atan2(dy, dx) * RAD2DEG), -42, 42);
+            store.updateBench('prism', { laser2AngleDeg: deg });
+          },
+          onCancel: (snap) => snap && store.updateBench('prism', snap),
+        },
+      );
+    }
+
+    const addBlockHandles = (blockKey, blockCfg, geom) => {
       targets.push({
-        id: 'prism-block2-move',
-        wx: cfg.block2.cx - 26,
-        wy: cfg.block2.cy + 26,
+        id: `prism-${blockKey}-move`,
+        wx: geom.cx - 26,
+        wy: geom.cy + 26,
         wWidth: 52,
         wHeight: 52,
         zIndex: 4,
         cursor: 'move',
-        label: '拖曳移動第二三稜鏡',
+        label: '拖曳移動光學元件位置',
         enabled: true,
-        getSnapshot: () => ({ block2: { ...cfg.block2 } }),
+        getSnapshot: () => ({ [blockKey]: { ...blockCfg } }),
         onDrag: (_w, d, snap) =>
           store.updateBench('prism', {
-            block2: {
-              ...snap.block2,
-              cx: clamp(snap.block2.cx + d.dx, -120, 200),
-              cy: clamp(snap.block2.cy + d.dy, -100, 100),
+            [blockKey]: {
+              ...snap[blockKey],
+              cx: clamp(Math.round(snap[blockKey].cx + d.dx), -170, 175),
+              cy: clamp(Math.round(snap[blockKey].cy + d.dy), -110, 110),
             },
           }),
         onCancel: (snap) => snap && store.updateBench('prism', snap),
       });
+
+      const rh = blockRotHandleWorld(geom);
       targets.push({
-        id: 'prism-block2-rot',
-        wx: rh2.x - 16,
-        wy: rh2.y + 16,
-        wWidth: 32,
-        wHeight: 32,
+        id: `prism-${blockKey}-rot`,
+        wx: rh.x - 18,
+        wy: rh.y + 18,
+        wWidth: 36,
+        wHeight: 36,
         zIndex: 6,
         cursor: 'grab',
-        label: '拖曳旋轉第二三稜鏡',
+        label: '拖曳旋轉光學元件角度',
         enabled: true,
-        getSnapshot: () => ({ block2: { ...cfg.block2 } }),
-        onDrag: (curWorld, _d, snap) => {
-          const ang = Math.atan2(curWorld.y - snap.block2.cy, curWorld.x - snap.block2.cx) * RAD2DEG - 90;
-          store.updateBench('prism', { block2: { ...snap.block2, angleDeg: Math.round(ang) } });
+        getSnapshot: () => ({ [blockKey]: { ...blockCfg } }),
+        onDrag: (curWorld) => {
+          const ang = Math.round(Math.atan2(curWorld.y - geom.cy, curWorld.x - geom.cx) * RAD2DEG - 90);
+          store.updateBench('prism', {
+            [blockKey]: { ...blockCfg, angleDeg: ang },
+          });
         },
         onCancel: (snap) => snap && store.updateBench('prism', snap),
       });
-    }
+    };
+
+    if (scene.blocks[0]) addBlockHandles('block1', cfg.block1, scene.blocks[0]);
+    if (scene.blocks[1]) addBlockHandles('block2', cfg.block2, scene.blocks[1]);
 
     hitLayer.sync(targets);
   }
 
   function render() {
     const cfg = store.state.config.prism;
-    mountControls(cfg.lightMode);
+    mountControls(cfg);
     const scene = computePrismScene(cfg);
     const poeHidden = !cfg.showInfoCard;
 
-    rayLegendEl.hidden = true;
     quickJumpEl.hidden = true;
+    rayLegendEl.hidden = true;
     lampBadgeEl.hidden = true;
 
     cardImgPosEl.classList.toggle('is-masked', poeHidden);
@@ -585,46 +789,78 @@ export function createPrismView(store, hitLayer) {
     btnToggleInfo.textContent = poeHidden ? '👁 揭曉' : '👁 提問';
     btnToggleInfo.setAttribute('aria-pressed', String(poeHidden));
 
+    const srcTag = cfg.laser2Enabled ? '雙光源' : '單光源';
     infoObjPosEl.textContent =
-      cfg.lightMode === 'white' ? '光源：白光' : cfg.lightMode === 'mono' ? `單色光 ${cfg.wavelengthNm}nm` : '五道平行光';
+      cfg.lightMode === 'white'
+        ? `${srcTag}：白光`
+        : cfg.lightMode === 'mono'
+          ? `${srcTag} ${cfg.wavelengthNm}nm`
+          : `${srcTag}：平行光`;
     infoObjNumEl.textContent = `${scene.materialName} n=${scene.nBase.toFixed(2)}`;
 
     if (poeHidden) {
-      infoImgPosEl.textContent = '結果：提問中';
+      infoImgPosEl.textContent = '色散／會聚';
       infoImgNumEl.textContent = '—';
       infoImgPropEl.textContent = '提問中：點揭曉';
       infoImgMagEl.textContent = '—';
+    } else if (cfg.shape === PRISM_SHAPES.DOUBLE_FOCUS) {
+      infoImgPosEl.textContent = '雙稜鏡聚光';
+      infoImgNumEl.textContent = scene.focusPoint ? '已會聚' : '未交會';
+      infoImgPropEl.textContent = scene.focusPoint
+        ? '底對底雙稜鏡使平行光向軸會聚'
+        : '拖曳光源對準上下稜鏡觀察聚光';
+      infoImgMagEl.textContent =
+        cfg.lightMode === 'mono' && cfg.laser2WavelengthMode === 'custom'
+          ? `λ₁=${cfg.wavelengthNm} vs λ₂=${cfg.laser2WavelengthNm}nm`
+          : cfg.lightMode === 'white'
+            ? '含色散'
+            : '類凸透鏡';
+    } else if (scene.recombinedWhite) {
+      infoImgPosEl.textContent = '雙稜鏡合光';
+      infoImgNumEl.textContent = '0°展角';
+      infoImgPropEl.textContent = '七色重組為白光';
+      infoImgMagEl.textContent = '平行出射';
     } else if (cfg.lightMode === 'white') {
-      if (scene.recombinedWhite) {
-        infoImgPosEl.textContent = '雙稜鏡合光';
-        infoImgNumEl.textContent = '0°展角';
-        infoImgPropEl.textContent = '七色重組為白光';
-        infoImgMagEl.textContent = '平行出射';
-      } else {
-        infoImgPosEl.textContent = '七色色散';
-        infoImgNumEl.textContent = `展角 ${scene.dispersionSpreadDeg.toFixed(1)}°`;
-        infoImgPropEl.textContent = '紅偏折小(快) · 紫偏折大(慢)';
-        infoImgMagEl.textContent = '';
-      }
+      infoImgPosEl.textContent = '七色色散';
+      infoImgNumEl.textContent = `展角 ${scene.dispersionSpreadDeg.toFixed(1)}°`;
+      infoImgPropEl.textContent = '紅偏折小(快) • 紫偏折大(慢)';
+      infoImgMagEl.textContent = scene.focusPoint ? '兩束光會聚' : '';
     } else if (cfg.lightMode === 'mono') {
-      const b = scene.tracedBeams[0];
+      const b0 = scene.tracedBeams[0];
       infoImgPosEl.textContent = '單色不色散';
-      infoImgNumEl.textContent = `偏折 ${b.deflectionDeg.toFixed(1)}°`;
-      infoImgPropEl.textContent = `折射率 n(λ)=${b.n.toFixed(3)}`;
-      infoImgMagEl.textContent = '';
+      infoImgNumEl.textContent = b0 ? `偏折 ${b0.deflectionDeg.toFixed(1)}°` : '—';
+      infoImgPropEl.textContent =
+        cfg.laser2Enabled && cfg.laser2WavelengthMode === 'custom'
+          ? `λ₁=${cfg.wavelengthNm}nm vs λ₂=${cfg.laser2WavelengthNm}nm`
+          : `折射率 n(λ)=${b0 ? b0.n.toFixed(3) : '—'}`;
+      infoImgMagEl.textContent = scene.focusPoint ? '已會聚' : '';
     } else {
-      infoImgPosEl.textContent = '平行光束追蹤';
-      infoImgNumEl.textContent = '5 道';
-      infoImgPropEl.textContent = cfg.shape === 'rect' ? '長方磚平行側移' : '觀察邊界折射與反射';
+      infoImgPosEl.textContent = '多道光束';
+      infoImgNumEl.textContent =
+        cfg.shape === PRISM_SHAPES.RECT
+          ? '側向平移'
+          : cfg.shape === PRISM_SHAPES.SEMICIRCLE
+            ? '圓心直穿'
+            : '稜鏡偏折';
+      infoImgPropEl.textContent = '可拖曳元件旋轉角度';
       infoImgMagEl.textContent = '';
     }
 
-    for (const b of extraDockEl.querySelectorAll('[data-pshape]')) {
+    const isDouble = cfg.shape === PRISM_SHAPES.DOUBLE_FOCUS || cfg.shape === PRISM_SHAPES.DOUBLE_PRISM;
+    for (const b of extraDockEl.querySelectorAll('#prism-shape-group [data-pshape]')) {
+      const active = b.id === 'prism-btn-double' ? isDouble : b.dataset.pshape === cfg.shape;
+      b.classList.toggle('is-active', active);
+    }
+    for (const b of extraDockEl.querySelectorAll('#prism-double-sub [data-pshape]')) {
       b.classList.toggle('is-active', b.dataset.pshape === cfg.shape);
     }
     for (const b of extraDockEl.querySelectorAll('[data-plight]')) {
       b.classList.toggle('is-active', b.dataset.plight === cfg.lightMode);
     }
+    const l2Btn = extraDockEl.querySelector('#prism-btn-laser2');
+    l2Btn.classList.toggle('is-active', cfg.laser2Enabled);
+    l2Btn.setAttribute('aria-pressed', String(cfg.laser2Enabled));
+
     const nmSl = extraDockEl.querySelector('#prism-nm-slider');
     if (nmSl) {
       nmSl.value = String(cfg.wavelengthNm);
@@ -636,6 +872,16 @@ export function createPrismView(store, hitLayer) {
     const cnSl = extraDrawerEl.querySelector('#prism-custom-n');
     cnSl.value = scene.nBase.toFixed(2);
     extraDrawerEl.querySelector('#prism-custom-n-val').textContent = scene.nBase.toFixed(2);
+
+    const l2Sec = extraDrawerEl.querySelector('#prism-l2-section');
+    l2Sec.hidden = cfg.lightMode !== 'mono';
+    for (const b of extraDrawerEl.querySelectorAll('[data-l2-wmode]')) {
+      b.classList.toggle('is-active', b.dataset.l2Wmode === cfg.laser2WavelengthMode);
+    }
+    const l2NmSl = extraDrawerEl.querySelector('#prism-l2-nm-slider');
+    l2NmSl.value = String(cfg.laser2WavelengthNm);
+    extraDrawerEl.querySelector('#prism-l2-nm-val').textContent = `${cfg.laser2WavelengthNm}nm`;
+
     extraDrawerEl.querySelector('#prism-btn-screen').classList.toggle('is-active', cfg.showScreen);
     extraDrawerEl.querySelector('#prism-btn-normals').classList.toggle('is-active', cfg.showNormals);
     extraDrawerEl.querySelector('#prism-btn-internal').classList.toggle('is-active', cfg.showInternalRefl);

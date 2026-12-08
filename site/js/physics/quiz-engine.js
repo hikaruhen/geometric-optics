@@ -408,7 +408,7 @@ export const QUIZ_LEVELS = Object.freeze([
         id: 'l4-q6',
         type: QUIZ_TYPES.CHOICE,
         domain: 'apparent-depth',
-        sceneSpec: { fishX: -105, fishDepth: 95, eyeX: 115, eyeHeight: 92, nAir: 1.0, nWater: 1.33 },
+        sceneSpec: { fishX: -55, fishDepth: 95, eyeX: 55, eyeHeight: 105, nAir: 1.0, nWater: 1.33 },
         prompt: '在岸上斜看水中的魚時，魚的視覺位置（視深）與實際位置相比為何？',
         choices: [
           { code: 'shallower', label: '看起來較淺（虛像上移），若要瞄準須往更深處' },

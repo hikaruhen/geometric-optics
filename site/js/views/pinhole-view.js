@@ -1,9 +1,26 @@
 /**
- * Unit A: Pinhole Camera Imaging (針孔成像) interactive view & reusable SVG renderer.
+ * Unit A: 3D Perspective Pinhole Camera Imaging (針孔成像 v2.1) interactive view & reusable SVG renderer.
+ * Renders a true axonometric 3D optical bench using pure project3D(x, y, z):
+ *   - 3D Object Plane (F-letter / Candle / Arrow) with 4 color-coded corner markers
+ *   - 4 high-contrast 3D straight rays per hole:
+ *       Yellow (#fde047): Top -> Bottom
+ *       Orange (#fb923c): Bottom -> Top
+ *       Cyan   (#38bdf8): Left (-z) -> Right (+z)
+ *       Pink   (#f472b6): Right (+z) -> Left (-z)
+ *   - 3D Extruded Pinhole Board with perspective aperture cutout(s) (Circle / Triangle / Square, Single / Double)
+ *   - 3D Semi-Transparent Screen showing perspective inverted & L/R-reversed real image (with blur / hole-spot degradation)
+ *   - Safe right-side compact 2D Front Preview inset (never overlaps 3D screen)
  */
 
 import { clamp } from '../physics/optics.js';
-import { HOLE_SHAPES, PINHOLE_LIMITS, computePinholeState } from '../physics/pinhole.js';
+import {
+  HOLE_SHAPES,
+  PINHOLE_LIMITS,
+  PINHOLE_RAY_META,
+  PROJECT_3D_SCALE_X,
+  computePinholeState,
+  project3D,
+} from '../physics/pinhole.js';
 import {
   svgBenchGrid,
   svgEl,
@@ -14,103 +31,266 @@ import {
   svgText,
 } from '../ui/svg-utils.js';
 
-function drawPinholeObject(kind, x, hO, flip180 = false, opacity = 1) {
-  const g = svgEl('g', {
-    transform: `translate(${x.toFixed(1)} 0) scale(${flip180 ? -1 : 1} ${flip180 ? -1 : 1})`,
-    opacity: opacity.toFixed(2),
-  });
-  const half = hO / 2;
+function pSvg(x, y, z = 0) {
+  const pt = project3D(x, y, z);
+  return { x: pt.x, y: -pt.y };
+}
+
+function polyStr(pts) {
+  return pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+}
+
+function planeCornersSvg(x, yMin, yMax, zMin, zMax) {
+  return [
+    pSvg(x, yMax, zMin),
+    pSvg(x, yMax, zMax),
+    pSvg(x, yMin, zMax),
+    pSvg(x, yMin, zMin),
+  ];
+}
+
+export function renderPinholeRayLegend(legendEl, visible) {
+  if (!visible) {
+    legendEl.hidden = true;
+    return;
+  }
+  legendEl.hidden = false;
+  legendEl.innerHTML = `
+    <span class="ray-legend-item"><span class="ray-swatch" style="background:${PINHOLE_RAY_META.top.color}"></span>${PINHOLE_RAY_META.top.label}</span>
+    <span class="ray-legend-item"><span class="ray-swatch" style="background:${PINHOLE_RAY_META.bottom.color}"></span>${PINHOLE_RAY_META.bottom.label}</span>
+    <span class="ray-legend-item"><span class="ray-swatch" style="background:${PINHOLE_RAY_META.left.color}"></span>${PINHOLE_RAY_META.left.label}</span>
+    <span class="ray-legend-item"><span class="ray-swatch" style="background:${PINHOLE_RAY_META.right.color}"></span>${PINHOLE_RAY_META.right.label}</span>
+  `;
+}
+
+/**
+ * Draw 3D projected object OR inverted/L-R-reversed 3D projected image in plane x = planeX.
+ * Flip sign: invert = false for object, invert = true for image (y -> centerY - y, z -> -z).
+ */
+function draw3DObjectShape({ kind, planeX, centerY, halfH, halfW, invert = false, opacity = 1 }) {
+  const g = svgEl('g', { opacity: opacity.toFixed(2) });
+  const s = invert ? -1 : 1;
+  const pt = (localY, localZ) => pSvg(planeX, centerY + s * localY, s * localZ);
 
   if (kind === 'f-letter') {
-    // Bold asymmetric F so up-down AND left-right inversion is unmistakable!
-    const w = hO * 0.56;
-    const strokeW = clamp(hO * 0.14, 4.5, 9);
-    const d = `M ${-w * 0.45} ${half} L ${-w * 0.45} ${-half} L ${w * 0.55} ${-half} M ${-w * 0.45} ${-half * 0.08} L ${w * 0.32} ${-half * 0.08}`;
+    // Asymmetric 3D 'F': vertical spine on left (-z), arms pointing right (+z)
+    const zSpine = -halfW * 0.62;
+    const zTopEnd = halfW * 0.82;
+    const zMidEnd = halfW * 0.48;
+    const yTop = halfH * 0.94;
+    const yBot = -halfH * 0.94;
+    const yMid = halfH * 0.08;
+
+    const pBot = pt(yBot, zSpine);
+    const pTop = pt(yTop, zSpine);
+    const pArmTop = pt(yTop, zTopEnd);
+    const pMidBase = pt(yMid, zSpine);
+    const pMidEnd = pt(yMid, zMidEnd);
+
+    const strokeW = clamp(halfH * 0.22, 4, 7.5);
     g.appendChild(
       svgEl('path', {
-        d,
+        d: `M ${pBot.x.toFixed(1)} ${pBot.y.toFixed(1)} L ${pTop.x.toFixed(1)} ${pTop.y.toFixed(1)} L ${pArmTop.x.toFixed(1)} ${pArmTop.y.toFixed(1)} M ${pMidBase.x.toFixed(1)} ${pMidBase.y.toFixed(1)} L ${pMidEnd.x.toFixed(1)} ${pMidEnd.y.toFixed(1)}`,
         fill: 'none',
         stroke: '#facc15',
-        'stroke-width': strokeW,
+        'stroke-width': strokeW.toFixed(1),
         'stroke-linecap': 'round',
         'stroke-linejoin': 'round',
       }),
     );
-    // Bright dot on upper-right arm tip so orientation is extra clear
-    g.appendChild(svgEl('circle', { cx: w * 0.55, cy: -half, r: strokeW * 0.55, fill: '#fb7185' }));
+    // Distinct rose marker at upper-right arm tip for unmistakable orientation
+    g.appendChild(
+      svgEl('circle', {
+        cx: pArmTop.x,
+        cy: pArmTop.y,
+        r: clamp(strokeW * 0.65, 3, 5.2),
+        fill: '#f472b6',
+        stroke: '#0f172a',
+        'stroke-width': 0.9,
+      }),
+    );
     return g;
   }
 
-  if (kind === 'arrow') {
-    const hw = clamp(hO * 0.16, 6, 12);
-    const hl = clamp(hO * 0.24, 9, 16);
+  if (kind === 'candle') {
+    // 3D candle body + flame + asymmetric left/right stand bars
+    const zBody = halfW * 0.24;
+    const yWaxTop = halfH * 0.34;
+    const yBot = -halfH * 0.94;
+    const bodyPoly = [
+      pt(yWaxTop, -zBody),
+      pt(yWaxTop, zBody),
+      pt(yBot, zBody),
+      pt(yBot, -zBody),
+    ];
+    g.appendChild(
+      svgEl('polygon', {
+        points: polyStr(bodyPoly),
+        fill: '#f43f5e',
+        stroke: '#fecdd3',
+        'stroke-width': 1.2,
+      }),
+    );
+    // Base dish showing L(-z) to R(+z) span
+    const pL = pt(yBot, -halfW * 0.72);
+    const pR = pt(yBot, halfW * 0.72);
     g.appendChild(
       svgEl('line', {
-        x1: 0,
-        y1: half,
-        x2: 0,
-        y2: -half + hl * 0.7,
-        stroke: '#facc15',
-        'stroke-width': 5.5,
+        x1: pL.x,
+        y1: pL.y,
+        x2: pR.x,
+        y2: pR.y,
+        stroke: '#94a3b8',
+        'stroke-width': 2.6,
         'stroke-linecap': 'round',
       }),
     );
+    // Flame diamond
+    const fTip = pt(halfH * 0.96, 0);
+    const fL = pt(halfH * 0.56, -zBody * 0.95);
+    const fBase = pt(yWaxTop + 2, 0);
+    const fR = pt(halfH * 0.56, zBody * 0.95);
     g.appendChild(
       svgEl('polygon', {
-        points: `0,${-half} ${-hw},${-half + hl} ${hw},${-half + hl}`,
-        fill: '#facc15',
-        stroke: '#0f172a',
+        points: polyStr([fTip, fR, fBase, fL]),
+        fill: '#fbbf24',
+        stroke: '#fef08a',
         'stroke-width': 1.1,
       }),
     );
     return g;
   }
 
-  // Candle centered vertically from +half (base) to -half (flame tip)
-  const scale = hO / 100;
-  const wrap = svgEl('g', { transform: `translate(0 ${half.toFixed(1)}) scale(${scale.toFixed(3)})` });
-  wrap.appendChild(svgEl('rect', { x: -15, y: -6, width: 30, height: 6, rx: 2, fill: '#94a3b8' }));
-  wrap.appendChild(svgEl('rect', { x: -11, y: -66, width: 22, height: 60, rx: 3, fill: '#f43f5e', stroke: '#ffe4e6', 'stroke-width': 1.4 }));
-  wrap.appendChild(svgEl('line', { x1: 0, y1: -66, x2: 0, y2: -74, stroke: '#1e293b', 'stroke-width': 2.5 }));
-  wrap.appendChild(svgEl('path', { d: 'M 0 -100 C 12 -86 12 -74 0 -72 C -12 -74 -12 -86 0 -100 Z', fill: '#fb923c', stroke: '#fef08a', 'stroke-width': 1.2 }));
-  wrap.appendChild(svgEl('path', { d: 'M 0 -94 C 6 -85 6 -76 0 -75 C -6 -76 -6 -85 0 -94 Z', fill: '#fef08a' }));
-  g.appendChild(wrap);
+  // 'arrow' with asymmetric horizontal cross-wing so both up-down and L-R flip are visible
+  const pBot = pt(-halfH * 0.94, 0);
+  const pTop = pt(halfH * 0.96, 0);
+  const pHeadL = pt(halfH * 0.52, -halfW * 0.42);
+  const pHeadR = pt(halfH * 0.52, halfW * 0.42);
+  const pWingL = pt(0, -halfW * 0.88);
+  const pWingR = pt(0, halfW * 0.88);
+
+  g.appendChild(
+    svgEl('line', {
+      x1: pBot.x,
+      y1: pBot.y,
+      x2: pTop.x,
+      y2: pTop.y,
+      stroke: '#facc15',
+      'stroke-width': 4.2,
+      'stroke-linecap': 'round',
+    }),
+  );
+  g.appendChild(
+    svgEl('polygon', {
+      points: polyStr([pTop, pHeadL, pHeadR]),
+      fill: '#fde047',
+    }),
+  );
+  g.appendChild(
+    svgEl('line', {
+      x1: pWingL.x,
+      y1: pWingL.y,
+      x2: pWingR.x,
+      y2: pWingR.y,
+      stroke: '#e2e8f0',
+      'stroke-width': 2.6,
+      'stroke-linecap': 'round',
+    }),
+  );
   return g;
 }
 
-function drawHoleCutout(x, svgY, d, shape) {
-  const r = clamp(d * 0.48, 2.5, 22);
+/**
+ * Draw 3D projected aperture shape (circle / triangle / square) in plane x = planeX.
+ */
+function draw3DHoleShape(planeX, centerY, radius, shape, fill = '#060b16', stroke = '#fbbf24', strokeW = 1.4) {
+  const r = Math.max(2.2, radius);
   if (shape === HOLE_SHAPES.TRIANGLE) {
-    return svgEl('polygon', {
-      points: `${x},${svgY - r} ${x - r * 0.9},${svgY + r * 0.8} ${x + r * 0.9},${svgY + r * 0.8}`,
-      fill: '#fde047',
-      stroke: '#f59e0b',
-      'stroke-width': 1.1,
-    });
+    const pts = [
+      pSvg(planeX, centerY + r * 1.12, 0),
+      pSvg(planeX, centerY - r * 0.78, -r * 0.96),
+      pSvg(planeX, centerY - r * 0.78, r * 0.96),
+    ];
+    return svgEl('polygon', { points: polyStr(pts), fill, stroke, 'stroke-width': strokeW });
   }
   if (shape === HOLE_SHAPES.SQUARE) {
-    return svgEl('rect', {
-      x: x - r * 0.82,
-      y: svgY - r * 0.82,
-      width: r * 1.64,
-      height: r * 1.64,
-      fill: '#fde047',
-      stroke: '#f59e0b',
-      'stroke-width': 1.1,
-    });
+    const h = r * 0.86;
+    const pts = [
+      pSvg(planeX, centerY + h, -h),
+      pSvg(planeX, centerY + h, h),
+      pSvg(planeX, centerY - h, h),
+      pSvg(planeX, centerY - h, -h),
+    ];
+    return svgEl('polygon', { points: polyStr(pts), fill, stroke, 'stroke-width': strokeW });
   }
-  return svgEl('circle', {
-    cx: x,
-    cy: svgY,
-    r,
-    fill: '#fde047',
-    stroke: '#f59e0b',
-    'stroke-width': 1.1,
-  });
+  // Projected circle as 18-vertex 3D polygon
+  const pts = [];
+  for (let i = 0; i < 18; i += 1) {
+    const a = (i / 18) * Math.PI * 2;
+    pts.push(pSvg(planeX, centerY + Math.sin(a) * r, Math.cos(a) * r));
+  }
+  return svgEl('polygon', { points: polyStr(pts), fill, stroke, 'stroke-width': strokeW });
 }
 
 /**
- * Reusable pure SVG renderer for Pinhole Camera (used in Exploration + Quiz Level 4).
+ * Compact 2D front-view shape helpers for top-right preview & board badge.
+ */
+function draw2DHoleCutout(cx, cy, size, shape, fill = '#fde047', stroke = '#f59e0b') {
+  const r = clamp(size * 0.45, 3, 24);
+  if (shape === HOLE_SHAPES.TRIANGLE) {
+    const pts = `${cx},${cy - r} ${cx - r * 0.92},${cy + r * 0.8} ${cx + r * 0.92},${cy + r * 0.8}`;
+    return svgEl('polygon', { points: pts, fill, stroke, 'stroke-width': 1.1 });
+  }
+  if (shape === HOLE_SHAPES.SQUARE) {
+    return svgEl('rect', {
+      x: cx - r * 0.85,
+      y: cy - r * 0.85,
+      width: r * 1.7,
+      height: r * 1.7,
+      fill,
+      stroke,
+      'stroke-width': 1.1,
+    });
+  }
+  return svgEl('circle', { cx, cy, r, fill, stroke, 'stroke-width': 1.1 });
+}
+
+function draw2DFrontObject(kind, cx, cy, hO, flip180 = false, opacity = 1) {
+  const g = svgEl('g', {
+    transform: `translate(${cx.toFixed(1)} ${cy.toFixed(1)}) scale(${flip180 ? -1 : 1} ${flip180 ? -1 : 1})`,
+    opacity: opacity.toFixed(2),
+  });
+  const half = hO / 2;
+  if (kind === 'f-letter') {
+    const w = hO * 0.56;
+    const sw = clamp(hO * 0.14, 3.2, 6.5);
+    g.appendChild(
+      svgEl('path', {
+        d: `M ${-w * 0.45} ${half} L ${-w * 0.45} ${-half} L ${w * 0.55} ${-half} M ${-w * 0.45} ${-half * 0.08} L ${w * 0.32} ${-half * 0.08}`,
+        fill: 'none',
+        stroke: '#facc15',
+        'stroke-width': sw,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+      }),
+    );
+    g.appendChild(svgEl('circle', { cx: w * 0.55, cy: -half, r: sw * 0.58, fill: '#f472b6' }));
+    return g;
+  }
+  if (kind === 'candle') {
+    const bw = clamp(hO * 0.18, 5, 11);
+    g.appendChild(svgEl('rect', { x: -bw / 2, y: -half + hO * 0.34, width: bw, height: hO * 0.64, rx: 1.5, fill: '#f43f5e' }));
+    g.appendChild(svgEl('ellipse', { cx: 0, cy: -half + hO * 0.16, rx: bw * 0.55, ry: hO * 0.16, fill: '#fbbf24' }));
+    return g;
+  }
+  g.appendChild(svgEl('line', { x1: 0, y1: half, x2: 0, y2: -half + 6, stroke: '#facc15', 'stroke-width': 3.6, 'stroke-linecap': 'round' }));
+  g.appendChild(svgEl('polygon', { points: `0,${-half} -6,${-half + 9} 6,${-half + 9}`, fill: '#fde047' }));
+  g.appendChild(svgEl('line', { x1: -half * 0.5, y1: 0, x2: half * 0.5, y2: 0, stroke: '#e2e8f0', 'stroke-width': 2.2 }));
+  return g;
+}
+
+/**
+ * Reusable pure 3D SVG renderer for Pinhole Camera (Exploration + Quiz Level 4).
  */
 export function renderPinholeSvg(svgElTarget, state, options = {}) {
   const {
@@ -130,90 +310,146 @@ export function renderPinholeSvg(svgElTarget, state, options = {}) {
 
   svgElTarget.innerHTML = '';
 
-  const blurStd = clamp((state.blurRadius - 2.5) * 0.32, 0, 9.5);
+  const blurStd = clamp((state.blurRadius - 2.5) * 0.32, 0, 8.5);
+  const scrPlaneHalfH = 78;
+  const scrPlaneHalfW = 48;
+  const scrCorners = planeCornersSvg(state.screenX, -scrPlaneHalfH, scrPlaneHalfH, -scrPlaneHalfW, scrPlaneHalfW);
+
   const defs = svgEl('defs', {}, [
-    svgEl('filter', { id: 'pinholeBlur', x: '-40%', y: '-40%', width: '180%', height: '180%' }, [
+    svgEl('filter', { id: 'pinholeBlur', x: '-45%', y: '-45%', width: '190%', height: '190%' }, [
       svgEl('feGaussianBlur', { stdDeviation: blurStd.toFixed(2) }),
     ]),
-    svgEl('clipPath', { id: 'pinholeScreenClip' }, [
-      svgEl('rect', { x: 218, y: -96, width: 92, height: 192, rx: 8 }),
+    svgEl('clipPath', { id: 'pinhole3DScreenClip' }, [
+      svgEl('polygon', { points: polyStr(scrCorners) }),
+    ]),
+    svgEl('clipPath', { id: 'pinhole2DInsetClip' }, [
+      svgEl('rect', { x: 228, y: -92, width: 80, height: 146, rx: 7 }),
     ]),
   ]);
   svgElTarget.appendChild(defs);
-  svgElTarget.appendChild(svgBenchGrid(0.2));
+  svgElTarget.appendChild(svgBenchGrid(0.18));
 
-  // Optical axis
+  // 1. 3D Optical Axis
+  const axisStart = pSvg(-255, 0, 0);
+  const axisEnd = pSvg(205, 0, 0);
   svgElTarget.appendChild(
     svgEl('line', {
-      x1: -315,
-      y1: 0,
-      x2: 205,
-      y2: 0,
+      x1: axisStart.x,
+      y1: axisStart.y,
+      x2: axisEnd.x,
+      y2: axisEnd.y,
       stroke: '#64748b',
       'stroke-width': 1.3,
       'stroke-dasharray': '6 5',
     }),
   );
 
-  // Similar triangles highlight overlay
+  // 2. Optional Similar Triangles overlay (vertical + transverse)
   if (showRays && showTriangles && state.projections.length > 0) {
     const p0 = state.projections[0];
+    const rTop = p0.rays.find((r) => r.kind === 'top');
+    const rBot = p0.rays.find((r) => r.kind === 'bottom');
+    const rLeft = p0.rays.find((r) => r.kind === 'left');
+    const rRight = p0.rays.find((r) => r.kind === 'right');
     const triG = svgEl('g', { class: 'similar-triangles' });
-    triG.appendChild(
-      svgEl('polygon', {
-        points: `${state.objectX},${-state.objTopY} ${state.objectX},${-state.objBotY} ${state.pinholeX},${-p0.holeY}`,
-        fill: 'rgba(56, 189, 248, 0.14)',
-        stroke: 'rgba(56, 189, 248, 0.5)',
-        'stroke-width': 1.1,
-      }),
-    );
-    triG.appendChild(
-      svgEl('polygon', {
-        points: `${state.pinholeX},${-p0.holeY} ${state.screenX},${-p0.imgTopY} ${state.screenX},${-p0.imgBotY}`,
-        fill: 'rgba(250, 204, 21, 0.14)',
-        stroke: 'rgba(250, 204, 21, 0.5)',
-        'stroke-width': 1.1,
-      }),
-    );
+    if (rTop && rBot) {
+      triG.appendChild(
+        svgEl('polygon', {
+          points: `${rTop.from.x},${-rTop.from.y} ${rBot.from.x},${-rBot.from.y} ${rTop.through.x},${-rTop.through.y}`,
+          fill: 'rgba(250, 204, 21, 0.12)',
+          stroke: 'rgba(250, 204, 21, 0.45)',
+          'stroke-width': 1,
+        }),
+      );
+      triG.appendChild(
+        svgEl('polygon', {
+          points: `${rTop.through.x},${-rTop.through.y} ${rTop.to.x},${-rTop.to.y} ${rBot.to.x},${-rBot.to.y}`,
+          fill: 'rgba(251, 146, 60, 0.14)',
+          stroke: 'rgba(251, 146, 60, 0.48)',
+          'stroke-width': 1,
+        }),
+      );
+    }
+    if (rLeft && rRight) {
+      triG.appendChild(
+        svgEl('polygon', {
+          points: `${rLeft.from.x},${-rLeft.from.y} ${rRight.from.x},${-rRight.from.y} ${rLeft.through.x},${-rLeft.through.y}`,
+          fill: 'rgba(56, 189, 248, 0.11)',
+          stroke: 'rgba(56, 189, 248, 0.42)',
+          'stroke-width': 1,
+        }),
+      );
+      triG.appendChild(
+        svgEl('polygon', {
+          points: `${rLeft.through.x},${-rLeft.through.y} ${rLeft.to.x},${-rLeft.to.y} ${rRight.to.x},${-rRight.to.y}`,
+          fill: 'rgba(244, 114, 182, 0.12)',
+          stroke: 'rgba(244, 114, 182, 0.45)',
+          'stroke-width': 1,
+        }),
+      );
+    }
     svgElTarget.appendChild(triG);
   }
 
-  // Straight-line pinhole rays
-  if (showRays) {
-    const rayG = svgEl('g', { class: 'ray-layer' });
-    for (const proj of state.projections) {
-      for (const ray of proj.rays) {
-        const col = ray.kind === 'top' ? '#fde047' : '#fb923c';
-        rayG.appendChild(
-          svgEl('line', {
-            x1: ray.from.x,
-            y1: -ray.from.y,
-            x2: ray.to.x,
-            y2: -ray.to.y,
-            stroke: col,
-            'stroke-width': 1.9,
-            opacity: '0.92',
-          }),
-        );
-        const a1 = svgRayArrow(ray.from, ray.through, 0.52, col, 4.8);
-        const a2 = svgRayArrow(ray.through, ray.to, 0.55, col, 4.8);
-        if (a1) rayG.appendChild(a1);
-        if (a2) rayG.appendChild(a2);
-      }
-    }
-    svgElTarget.appendChild(rayG);
-  }
+  // 3. 3D Object Plane Frame + 3D Object + 4 Color-Coded Source Markers
+  const objPlaneHalfH = Math.max(state.objTopY + 10, 42);
+  const objPlaneHalfW = state.objHalfW + 10;
+  const objCorners = planeCornersSvg(state.objectX, -objPlaneHalfH, objPlaneHalfH, -objPlaneHalfW, objPlaneHalfW);
+  svgElTarget.appendChild(
+    svgEl('polygon', {
+      points: polyStr(objCorners),
+      fill: 'rgba(30, 41, 59, 0.34)',
+      stroke: 'rgba(148, 163, 184, 0.45)',
+      'stroke-width': 1.2,
+      'stroke-dasharray': '4 3',
+    }),
+  );
 
-  // Object
-  svgElTarget.appendChild(drawPinholeObject(state.objectKind, state.objectX, state.objectHeight, false, 1));
-  if (draggableObject) {
-    svgElTarget.appendChild(svgHorizontalDragPill(state.objectX, state.objTopY + 12));
-  }
-  if (draggableHeight) {
-    const hY = -state.objTopY - 12;
+  // Draw 3D object shape in object plane
+  svgElTarget.appendChild(
+    draw3DObjectShape({
+      kind: state.objectKind,
+      planeX: state.objectX,
+      centerY: 0,
+      halfH: state.objTopY,
+      halfW: state.objHalfW,
+      invert: false,
+      opacity: 1,
+    }),
+  );
+
+  // 4 color-coded endpoint dots on the 3D object (Top / Bottom / Left / Right)
+  const objDots = [
+    { kind: 'top', pt: pSvg(state.objectX, state.objTopY, 0), tag: '上' },
+    { kind: 'bottom', pt: pSvg(state.objectX, state.objBotY, 0), tag: '下' },
+    { kind: 'left', pt: pSvg(state.objectX, 0, -state.objHalfW), tag: '左' },
+    { kind: 'right', pt: pSvg(state.objectX, 0, state.objHalfW), tag: '右' },
+  ];
+  for (const d of objDots) {
     svgElTarget.appendChild(
       svgEl('circle', {
-        cx: state.objectX,
+        cx: d.pt.x,
+        cy: d.pt.y,
+        r: 4.2,
+        fill: PINHOLE_RAY_META[d.kind].color,
+        stroke: '#0b1120',
+        'stroke-width': 1.2,
+      }),
+    );
+  }
+
+  // Object Drag Affordances & Label
+  const objAxisPt = pSvg(state.objectX, 0, 0);
+  const objTopPt = pSvg(state.objectX, state.objTopY, 0);
+  const objBotFrameY = Math.max(...objCorners.map((c) => c.y));
+  if (draggableObject) {
+    svgElTarget.appendChild(svgHorizontalDragPill(objAxisPt.x, objBotFrameY + 10));
+  }
+  if (draggableHeight) {
+    const hY = objTopPt.y - 14;
+    svgElTarget.appendChild(
+      svgEl('circle', {
+        cx: objTopPt.x,
         cy: hY,
         r: 6,
         fill: 'rgba(56, 189, 248, 0.28)',
@@ -223,7 +459,7 @@ export function renderPinholeSvg(svgElTarget, state, options = {}) {
     );
     svgElTarget.appendChild(
       svgEl('path', {
-        d: `M ${state.objectX} ${hY - 3.2} L ${state.objectX} ${hY + 3.2} M ${state.objectX - 2} ${hY - 1.5} L ${state.objectX} ${hY - 3.6} L ${state.objectX + 2} ${hY - 1.5} M ${state.objectX - 2} ${hY + 1.5} L ${state.objectX} ${hY + 3.6} L ${state.objectX + 2} ${hY + 1.5}`,
+        d: `M ${objTopPt.x} ${hY - 3.2} L ${objTopPt.x} ${hY + 3.2} M ${objTopPt.x - 2} ${hY - 1.5} L ${objTopPt.x} ${hY - 3.6} L ${objTopPt.x + 2} ${hY - 1.5} M ${objTopPt.x - 2} ${hY + 1.5} L ${objTopPt.x} ${hY + 3.6} L ${objTopPt.x + 2} ${hY + 1.5}`,
         fill: 'none',
         stroke: '#e0f2fe',
         'stroke-width': 1.15,
@@ -232,8 +468,8 @@ export function renderPinholeSvg(svgElTarget, state, options = {}) {
   }
   svgElTarget.appendChild(
     svgText('物體', {
-      x: state.objectX,
-      y: state.objTopY + 30,
+      x: objAxisPt.x,
+      y: objBotFrameY + 28,
       'text-anchor': 'middle',
       fill: '#fef08a',
       'font-size': 12,
@@ -242,46 +478,81 @@ export function renderPinholeSvg(svgElTarget, state, options = {}) {
     }),
   );
 
-  // Pinhole Board (opaque barrier with 1 or 2 apertures)
-  const boardHalfH = 104;
+  // 4. Back-half of 4 Colored 3D Rays (Object -> Pinhole)
+  const rayG = showRays ? svgEl('g', { class: 'ray-layer' }) : null;
+  if (rayG) {
+    for (const proj of state.projections) {
+      for (const ray of proj.rays) {
+        rayG.appendChild(
+          svgEl('line', {
+            x1: ray.from.x,
+            y1: -ray.from.y,
+            x2: ray.through.x,
+            y2: -ray.through.y,
+            stroke: ray.color,
+            'stroke-width': 1.9,
+            opacity: '0.92',
+          }),
+        );
+        const a1 = svgRayArrow(ray.from, ray.through, 0.54, ray.color, 4.6);
+        if (a1) rayG.appendChild(a1);
+      }
+    }
+    svgElTarget.appendChild(rayG);
+  }
+
+  // 5. 3D Extruded Pinhole Board (front face + 3D top/right bevel + real 3D perspective aperture cutout)
+  const boardHalfH = 76;
+  const boardHalfW = 46;
+  const thick = 7;
+  const bFront = planeCornersSvg(state.pinholeX - thick / 2, -boardHalfH, boardHalfH, -boardHalfW, boardHalfW);
+  const bBack = planeCornersSvg(state.pinholeX + thick / 2, -boardHalfH, boardHalfH, -boardHalfW, boardHalfW);
   const boardG = svgEl('g', { class: 'pinhole-board' });
+
+  // Top bevel & right bevel for clear 3D slab depth
   boardG.appendChild(
-    svgEl('rect', {
-      x: state.pinholeX - 5,
-      y: -boardHalfH,
-      width: 10,
-      height: boardHalfH * 2,
-      rx: 2,
-      fill: '#334155',
+    svgEl('polygon', {
+      points: polyStr([bFront[0], bFront[1], bBack[1], bBack[0]]),
+      fill: '#475569',
       stroke: '#94a3b8',
+      'stroke-width': 1.1,
+    }),
+  );
+  boardG.appendChild(
+    svgEl('polygon', {
+      points: polyStr([bFront[1], bFront[2], bBack[2], bBack[1]]),
+      fill: '#1e293b',
+      stroke: '#64748b',
+      'stroke-width': 1.1,
+    }),
+  );
+  // Main board face
+  boardG.appendChild(
+    svgEl('polygon', {
+      points: polyStr(bBack),
+      fill: 'rgba(51, 65, 85, 0.86)',
+      stroke: '#cbd5e1',
       'stroke-width': 1.5,
     }),
   );
-  // Visual aperture slit(s) on board edge
+  // 3D aperture cutout(s)
   for (const hy of state.holeYs) {
-    const slitH = clamp(state.apertureD * 0.9, 3, 44);
-    boardG.appendChild(
-      svgEl('rect', {
-        x: state.pinholeX - 6,
-        y: -hy - slitH / 2,
-        width: 12,
-        height: slitH,
-        fill: '#060b16',
-        stroke: '#fbbf24',
-        'stroke-width': 1.1,
-      }),
-    );
+    const visR = clamp(state.apertureD * 0.44, 3.2, 22);
+    boardG.appendChild(draw3DHoleShape(state.pinholeX + thick / 2, hy, visR, state.holeShape));
   }
-  // Tiny front-view hole shape badge on top of board
-  boardG.appendChild(svgEl('circle', { cx: state.pinholeX, cy: -boardHalfH - 16, r: 12, fill: '#1e293b', stroke: '#64748b', 'stroke-width': 1.2 }));
-  boardG.appendChild(drawHoleCutout(state.pinholeX, -boardHalfH - 16, Math.min(state.apertureD + 6, 16), state.holeShape));
+  // Tiny 2D hole-shape badge above the board top center
+  const boardTopPt = pSvg(state.pinholeX, boardHalfH, 0);
+  const boardAxisPt = pSvg(state.pinholeX, 0, 0);
+  const boardBotY = Math.max(...bBack.map((c) => c.y));
+  boardG.appendChild(svgEl('circle', { cx: boardTopPt.x, cy: boardTopPt.y - 18, r: 12, fill: '#1e293b', stroke: '#64748b', 'stroke-width': 1.2 }));
+  boardG.appendChild(draw2DHoleCutout(boardTopPt.x, boardTopPt.y - 18, Math.min(state.apertureD + 6, 16), state.holeShape));
   if (draggablePinhole) {
-    boardG.appendChild(svgHorizontalDragPill(state.pinholeX, boardHalfH + 10));
+    boardG.appendChild(svgHorizontalDragPill(boardAxisPt.x, boardBotY + 10));
   }
   boardG.appendChild(
     svgText('針孔板', {
-      x: state.pinholeX,
-      y: boardHalfH + 28,
+      x: boardAxisPt.x,
+      y: boardBotY + 28,
       'text-anchor': 'middle',
       fill: '#bae6fd',
       'font-size': 12,
@@ -291,45 +562,125 @@ export function renderPinholeSvg(svgElTarget, state, options = {}) {
   );
   svgElTarget.appendChild(boardG);
 
-  // Side-view Projection Screen
-  const scrHalfH = 104;
+  // 6. Front-half of 4 Colored 3D Rays (Pinhole -> 3D Screen)
+  if (showRays) {
+    const rayFrontG = svgEl('g', { class: 'ray-layer-front' });
+    for (const proj of state.projections) {
+      for (const ray of proj.rays) {
+        rayFrontG.appendChild(
+          svgEl('line', {
+            x1: ray.through.x,
+            y1: -ray.through.y,
+            x2: ray.to.x,
+            y2: -ray.to.y,
+            stroke: ray.color,
+            'stroke-width': 2.0,
+            opacity: '0.94',
+          }),
+        );
+        const a2 = svgRayArrow(ray.through, ray.to, 0.56, ray.color, 4.6);
+        if (a2) rayFrontG.appendChild(a2);
+      }
+    }
+    svgElTarget.appendChild(rayFrontG);
+  }
+
+  // 7. 3D Semi-Transparent Projection Screen + Direct 3D Inverted & L/R-Flipped Real Image
   const scrG = svgEl('g', { class: 'pinhole-screen' });
   scrG.appendChild(
-    svgEl('rect', {
-      x: state.screenX - 5,
-      y: -scrHalfH,
-      width: 10,
-      height: scrHalfH * 2,
-      rx: 2,
-      fill: '#1e293b',
+    svgEl('polygon', {
+      points: polyStr(scrCorners),
+      fill: 'rgba(15, 23, 42, 0.72)',
       stroke: '#e2e8f0',
-      'stroke-width': 1.8,
+      'stroke-width': 1.9,
     }),
   );
+  scrG.appendChild(
+    svgEl('polygon', {
+      points: polyStr(scrCorners),
+      fill: 'rgba(226, 232, 240, 0.08)',
+      stroke: 'none',
+    }),
+  );
+
   if (showImage) {
+    const clipped3D = svgEl('g', { 'clip-path': 'url(#pinhole3DScreenClip)' });
     for (const proj of state.projections) {
-      const y1 = clamp(-proj.imgTopY, -scrHalfH + 4, scrHalfH - 4);
-      const y2 = clamp(-proj.imgBotY, -scrHalfH + 4, scrHalfH - 4);
-      scrG.appendChild(
-        svgEl('line', {
-          x1: state.screenX - 1.5,
-          y1,
-          x2: state.screenX - 1.5,
-          y2,
-          stroke: '#fde047',
-          'stroke-width': 4,
+      if (state.clarityCode === 'hole-spot') {
+        const spotG = svgEl('g', {
+          filter: 'url(#pinholeBlur)',
           opacity: state.brightness.toFixed(2),
-        }),
-      );
+        });
+        spotG.appendChild(
+          draw3DHoleShape(
+            state.screenX,
+            proj.imgCenterY,
+            clamp(state.apertureD * 0.65, 14, 34),
+            state.holeShape,
+            '#fde047',
+            '#f59e0b',
+            1.2,
+          ),
+        );
+        clipped3D.appendChild(spotG);
+      } else {
+        const imgWrap = svgEl('g', {
+          filter: blurStd > 0.35 ? 'url(#pinholeBlur)' : null,
+        });
+        imgWrap.appendChild(
+          draw3DObjectShape({
+            kind: state.objectKind,
+            planeX: state.screenX,
+            centerY: proj.imgCenterY,
+            halfH: clamp(state.imageHeight / 2, 10, 74),
+            halfW: clamp(proj.imgHalfW, 8, 44),
+            invert: true,
+            opacity: state.brightness,
+          }),
+        );
+        clipped3D.appendChild(imgWrap);
+      }
     }
+    scrG.appendChild(clipped3D);
+
+    // 4 matching colored endpoint dots on the 3D screen (for primary projection)
+    if (showRays && state.projections.length > 0) {
+      for (const ray of state.projections[0].rays) {
+        scrG.appendChild(
+          svgEl('circle', {
+            cx: ray.to.x,
+            cy: -ray.to.y,
+            r: 4.0,
+            fill: ray.color,
+            stroke: '#0b1120',
+            'stroke-width': 1.1,
+          }),
+        );
+      }
+    }
+  } else {
+    const scMid = pSvg(state.screenX, 0, 0);
+    scrG.appendChild(
+      svgText('?', {
+        x: scMid.x,
+        y: scMid.y + 10,
+        'text-anchor': 'middle',
+        fill: '#fde68a',
+        'font-size': 28,
+        'font-weight': 800,
+      }),
+    );
   }
+
+  const scrAxisPt = pSvg(state.screenX, 0, 0);
+  const scrBotY = Math.max(...scrCorners.map((c) => c.y));
   if (draggableScreen) {
-    scrG.appendChild(svgHorizontalDragPill(state.screenX, scrHalfH + 10));
+    scrG.appendChild(svgHorizontalDragPill(scrAxisPt.x, scrBotY + 10));
   }
   scrG.appendChild(
-    svgText('紙屏', {
-      x: state.screenX,
-      y: scrHalfH + 28,
+    svgText('紙屏(3D)', {
+      x: scrAxisPt.x,
+      y: scrBotY + 28,
       'text-anchor': 'middle',
       fill: '#86efac',
       'font-size': 12,
@@ -339,82 +690,81 @@ export function renderPinholeSvg(svgElTarget, state, options = {}) {
   );
   svgElTarget.appendChild(scrG);
 
-  // 2D Front-View Screen Inset (far right safe zone x=218..310)
-  const insetG = svgEl('g', { class: 'pinhole-2d-inset' });
+  // 8. Safe Right-Side Compact 2D Front Preview Inset (x: 226..310, zero overlap with 3D screen)
+  const insetG = svgEl('g', { class: 'pinhole-front-inset' });
   insetG.appendChild(
     svgEl('rect', {
-      x: 218,
-      y: -96,
-      width: 92,
-      height: 192,
+      x: 226,
+      y: -94,
+      width: 84,
+      height: 150,
       rx: 8,
-      fill: '#020617',
+      fill: '#050814',
       stroke: '#64748b',
-      'stroke-width': 1.8,
+      'stroke-width': 1.5,
     }),
   );
   insetG.appendChild(
-    svgText('紙屏正面(2D)', {
-      x: 264,
-      y: -104,
+    svgText('紙屏正視(2D)', {
+      x: 268,
+      y: -102,
       'text-anchor': 'middle',
       fill: '#cbd5e1',
-      'font-size': 11,
+      'font-size': 10.5,
       'font-weight': 700,
       class: 'svg-label',
     }),
   );
 
+  const insetMidY = -19;
   if (showImage) {
-    const clipped = svgEl('g', { 'clip-path': 'url(#pinholeScreenClip)' });
+    const clipped2D = svgEl('g', { 'clip-path': 'url(#pinhole2DInsetClip)' });
     for (const proj of state.projections) {
-      const cySvg = clamp(-proj.imgCenterY, -78, 78);
+      const cy2D = insetMidY - proj.imgCenterY * 0.58;
       if (state.clarityCode === 'hole-spot') {
-        // Large aperture degrades into bright spot taking the HOLE SHAPE!
         const spot = svgEl('g', {
           filter: 'url(#pinholeBlur)',
           opacity: state.brightness.toFixed(2),
         });
-        spot.appendChild(drawHoleCutout(264, cySvg, clamp(state.apertureD * 1.15, 22, 54), state.holeShape));
-        clipped.appendChild(spot);
+        spot.appendChild(draw2DHoleCutout(268, cy2D, clamp(state.apertureD * 0.95, 18, 42), state.holeShape));
+        clipped2D.appendChild(spot);
       } else {
-        const imgG = svgEl('g', {
-          transform: `translate(0 ${cySvg.toFixed(1)})`,
-          filter: blurStd > 0.3 ? 'url(#pinholeBlur)' : null,
+        const img2D = svgEl('g', {
+          filter: blurStd > 0.35 ? 'url(#pinholeBlur)' : null,
         });
-        // Inverted AND left-right reversed (180° rotation) real image!
-        imgG.appendChild(
-          drawPinholeObject(
+        img2D.appendChild(
+          draw2DFrontObject(
             state.objectKind,
-            264,
-            clamp(state.imageHeight, 16, 150),
+            268,
+            cy2D,
+            clamp(state.imageHeight * 0.72, 14, 108),
             true,
             state.brightness,
           ),
         );
-        clipped.appendChild(imgG);
+        clipped2D.appendChild(img2D);
       }
     }
-    insetG.appendChild(clipped);
+    insetG.appendChild(clipped2D);
   } else {
     insetG.appendChild(
       svgText('?', {
-        x: 264,
-        y: 12,
+        x: 268,
+        y: insetMidY + 10,
         'text-anchor': 'middle',
         fill: '#fde68a',
-        'font-size': 30,
+        'font-size': 26,
         'font-weight': 800,
       }),
     );
   }
   svgElTarget.appendChild(insetG);
 
-  // Distance annotations u & v
-  const dimY = -134;
+  // 9. Distance annotations u & v cleanly along upper bench
+  const dimY = -132;
   svgElTarget.appendChild(
     svgText(`u = ${Math.round(state.u)}cm`, {
-      x: (state.objectX + state.pinholeX) / 2,
+      x: (objAxisPt.x + boardAxisPt.x) / 2,
       y: dimY,
       'text-anchor': 'middle',
       fill: '#7dd3fc',
@@ -425,7 +775,7 @@ export function renderPinholeSvg(svgElTarget, state, options = {}) {
   );
   svgElTarget.appendChild(
     svgText(`v = ${Math.round(state.v)}cm`, {
-      x: (state.pinholeX + state.screenX) / 2,
+      x: (boardAxisPt.x + scrAxisPt.x) / 2,
       y: dimY,
       'text-anchor': 'middle',
       fill: '#86efac',
@@ -436,7 +786,7 @@ export function renderPinholeSvg(svgElTarget, state, options = {}) {
   );
 
   if (poeHidden) {
-    svgElTarget.appendChild(svgPoeBadge('課堂提問中：光路與 2D 成像已隱藏'));
+    svgElTarget.appendChild(svgPoeBadge('課堂提問中：3D 四色光路與成像已隱藏'));
   }
 
   if (showHRuler && hRulerPos) svgElTarget.appendChild(svgRuler('horizontal', hRulerPos.x, hRulerPos.y));
@@ -534,38 +884,54 @@ export function createPinholeView(store, hitLayer) {
   }
 
   function syncTargets(cfg, state) {
+    const obj2D = project3D(state.objectX, 0, 0);
+    const board2D = project3D(state.pinholeX, 0, 0);
+    const scr2D = project3D(state.screenX, 0, 0);
+
     const targets = [
-      // Object horizontal drag (anchored below object top -> 0px overlap with top height handle!)
+      // 1. Object horizontal base drag (0px overlap with top height handle)
       {
         id: 'pinhole-object',
-        wx: state.objectX - 24,
+        wx: obj2D.x - 26,
         wy: state.objTopY,
-        wWidth: 48,
-        wHeight: state.objectHeight + 18,
+        wWidth: 52,
+        wHeight: Math.max(44, state.objectHeight + 16),
         alignY: 'top-at-wy',
-        offsetPxY: 3,
+        offsetPxY: 4,
         minWidthPx: 48,
         minHeightPx: 46,
         zIndex: 4,
         cursor: 'ew-resize',
-        label: '水平拖曳物體改變物距',
+        label: '左右拖曳物體改變物距 u',
         enabled: true,
         getSnapshot: () => ({ objectX: cfg.objectX }),
         onDrag: (_w, d, snap) => {
-          const nx = clamp(snap.objectX + d.dx, PINHOLE_LIMITS.objectX.min, cfg.pinholeX - PINHOLE_LIMITS.minGap);
-          store.updateBench('pinhole', { objectX: nx });
+          const nextX = clamp(
+            Math.round(snap.objectX + d.dx / PROJECT_3D_SCALE_X),
+            PINHOLE_LIMITS.objectX.min,
+            cfg.pinholeX - PINHOLE_LIMITS.minGap,
+          );
+          store.updateBench('pinhole', { objectX: nextX });
         },
         onCancel: (snap) => snap && store.updateBench('pinhole', snap),
+        onNudge: (dx) => {
+          const nextX = clamp(
+            Math.round(cfg.objectX + dx),
+            PINHOLE_LIMITS.objectX.min,
+            cfg.pinholeX - PINHOLE_LIMITS.minGap,
+          );
+          store.updateBench('pinhole', { objectX: nextX });
+        },
       },
-      // Object top height handle (0px overlap!)
+      // 2. Top height handle (vertical only, 0px overlap with object body!)
       {
         id: 'pinhole-object-height',
-        wx: state.objectX - 18,
+        wx: obj2D.x - 20,
         wy: state.objTopY,
-        wWidth: 36,
+        wWidth: 40,
         wHeight: 24,
         alignY: 'bottom-at-wy',
-        offsetPxY: 1,
+        offsetPxY: 0,
         minWidthPx: 46,
         minHeightPx: 46,
         zIndex: 6,
@@ -574,54 +940,82 @@ export function createPinholeView(store, hitLayer) {
         enabled: true,
         getSnapshot: () => ({ objectHeight: cfg.objectHeight }),
         onDrag: (_w, d, snap) => {
-          const nh = clamp(snap.objectHeight + d.dy * 1.6, PINHOLE_LIMITS.objectHeight.min, PINHOLE_LIMITS.objectHeight.max);
-          store.updateBench('pinhole', { objectHeight: nh });
+          const nextH = clamp(
+            Math.round(snap.objectHeight + d.dy * 1.8),
+            PINHOLE_LIMITS.objectHeight.min,
+            PINHOLE_LIMITS.objectHeight.max,
+          );
+          store.updateBench('pinhole', { objectHeight: nextH });
         },
         onCancel: (snap) => snap && store.updateBench('pinhole', snap),
+        onNudge: (_dx, dy) => {
+          const nextH = clamp(
+            Math.round(cfg.objectHeight + dy * 2),
+            PINHOLE_LIMITS.objectHeight.min,
+            PINHOLE_LIMITS.objectHeight.max,
+          );
+          store.updateBench('pinhole', { objectHeight: nextH });
+        },
       },
-      // Pinhole board horizontal drag
+      // 3. Pinhole board horizontal drag
       {
         id: 'pinhole-board',
-        wx: state.pinholeX - 20,
-        wy: 108,
-        wWidth: 40,
-        wHeight: 224,
+        wx: board2D.x - 24,
+        wy: 82,
+        wWidth: 48,
+        wHeight: 168,
         zIndex: 5,
         cursor: 'ew-resize',
-        label: '水平拖曳針孔板',
+        label: '左右拖曳針孔板',
         enabled: true,
         getSnapshot: () => ({ pinholeX: cfg.pinholeX }),
         onDrag: (_w, d, snap) => {
-          const nx = clamp(
-            snap.pinholeX + d.dx,
+          const nextX = clamp(
+            Math.round(snap.pinholeX + d.dx / PROJECT_3D_SCALE_X),
             cfg.objectX + PINHOLE_LIMITS.minGap,
             cfg.screenX - PINHOLE_LIMITS.minGap,
           );
-          store.updateBench('pinhole', { pinholeX: nx });
+          store.updateBench('pinhole', { pinholeX: nextX });
         },
         onCancel: (snap) => snap && store.updateBench('pinhole', snap),
+        onNudge: (dx) => {
+          const nextX = clamp(
+            Math.round(cfg.pinholeX + dx),
+            cfg.objectX + PINHOLE_LIMITS.minGap,
+            cfg.screenX - PINHOLE_LIMITS.minGap,
+          );
+          store.updateBench('pinhole', { pinholeX: nextX });
+        },
       },
-      // Screen horizontal drag
+      // 4. 3D Screen horizontal drag
       {
         id: 'pinhole-screen',
-        wx: state.screenX - 20,
-        wy: 108,
-        wWidth: 40,
-        wHeight: 224,
+        wx: scr2D.x - 24,
+        wy: 84,
+        wWidth: 48,
+        wHeight: 172,
         zIndex: 5,
         cursor: 'ew-resize',
-        label: '水平拖曳紙屏',
+        label: '左右拖曳紙屏改變像距 v',
         enabled: true,
         getSnapshot: () => ({ screenX: cfg.screenX }),
         onDrag: (_w, d, snap) => {
-          const nx = clamp(
-            snap.screenX + d.dx,
+          const nextX = clamp(
+            Math.round(snap.screenX + d.dx / PROJECT_3D_SCALE_X),
             cfg.pinholeX + PINHOLE_LIMITS.minGap,
             PINHOLE_LIMITS.screenX.max,
           );
-          store.updateBench('pinhole', { screenX: nx });
+          store.updateBench('pinhole', { screenX: nextX });
         },
         onCancel: (snap) => snap && store.updateBench('pinhole', snap),
+        onNudge: (dx) => {
+          const nextX = clamp(
+            Math.round(cfg.screenX + dx),
+            cfg.pinholeX + PINHOLE_LIMITS.minGap,
+            PINHOLE_LIMITS.screenX.max,
+          );
+          store.updateBench('pinhole', { screenX: nextX });
+        },
       },
     ];
 
@@ -639,11 +1033,12 @@ export function createPinholeView(store, hitLayer) {
         getSnapshot: () => ({ hRulerPos: { ...cfg.hRulerPos } }),
         onDrag: (_w, d, snap) =>
           store.updateBench('pinhole', {
-            hRulerPos: { x: clamp(snap.hRulerPos.x + d.dx, -315, 200), y: clamp(snap.hRulerPos.y + d.dy, -130, 155) },
+            hRulerPos: { x: clamp(snap.hRulerPos.x + d.dx, -315, 220), y: clamp(snap.hRulerPos.y + d.dy, -130, 155) },
           }),
         onCancel: (snap) => snap && store.updateBench('pinhole', snap),
       });
     }
+
     if (cfg.showVRuler) {
       targets.push({
         id: 'v-ruler',
@@ -658,7 +1053,7 @@ export function createPinholeView(store, hitLayer) {
         getSnapshot: () => ({ vRulerPos: { ...cfg.vRulerPos } }),
         onDrag: (_w, d, snap) =>
           store.updateBench('pinhole', {
-            vRulerPos: { x: clamp(snap.vRulerPos.x + d.dx, -305, 290), y: clamp(snap.vRulerPos.y + d.dy, -100, 100) },
+            vRulerPos: { x: clamp(snap.vRulerPos.x + d.dx, -305, 305), y: clamp(snap.vRulerPos.y + d.dy, -100, 100) },
           }),
         onCancel: (snap) => snap && store.updateBench('pinhole', snap),
       });
@@ -673,12 +1068,11 @@ export function createPinholeView(store, hitLayer) {
     const state = computePinholeState(cfg);
     const poeHidden = !cfg.showInfoCard;
 
-    rayLegendEl.hidden = true;
     quickJumpEl.hidden = true;
     lampBadgeEl.hidden = true;
+    renderPinholeRayLegend(rayLegendEl, !poeHidden);
 
-    // Update info strip (POE keeps u & v, hides image property & magnification)
-    cardImgPosEl.classList.remove('is-masked');
+    cardImgPosEl.classList.toggle('is-masked', poeHidden);
     cardImgPropEl.classList.toggle('is-masked', poeHidden);
     btnToggleInfo.classList.toggle('is-poe-active', poeHidden);
     btnToggleInfo.textContent = poeHidden ? '👁 揭曉' : '👁 提問';
@@ -686,17 +1080,19 @@ export function createPinholeView(store, hitLayer) {
 
     infoObjPosEl.textContent = '物距 u';
     infoObjNumEl.textContent = `${Math.round(state.u)}cm`;
-    infoImgPosEl.textContent = '像距 v';
-    infoImgNumEl.textContent = `${Math.round(state.v)}cm`;
+
     if (poeHidden) {
+      infoImgPosEl.textContent = '像距 v';
+      infoImgNumEl.textContent = `${Math.round(state.v)}cm`;
       infoImgPropEl.textContent = '提問中：點揭曉';
       infoImgMagEl.textContent = '—';
     } else {
+      infoImgPosEl.textContent = '像距 v';
+      infoImgNumEl.textContent = `${Math.round(state.v)}cm`;
       infoImgPropEl.textContent = state.propertyShort;
       infoImgMagEl.textContent = `${state.magnification.toFixed(2)}×`;
     }
 
-    // Sync controls active states
     for (const b of extraDockEl.querySelectorAll('[data-pin-obj]')) {
       b.classList.toggle('is-active', b.dataset.pinObj === cfg.objectKind);
     }
@@ -704,8 +1100,8 @@ export function createPinholeView(store, hitLayer) {
       b.classList.toggle('is-active', b.dataset.holeMode === cfg.holeMode);
     }
     const apSlider = extraDockEl.querySelector('#pin-aperture-slider');
-    apSlider.value = String(Math.round(cfg.apertureD));
-    extraDockEl.querySelector('#pin-aperture-val').textContent = `${Math.round(cfg.apertureD)}cm`;
+    apSlider.value = String(cfg.apertureD);
+    extraDockEl.querySelector('#pin-aperture-val').textContent = `${cfg.apertureD}cm`;
 
     for (const b of extraDrawerEl.querySelectorAll('[data-hole-shape]')) {
       b.classList.toggle('is-active', b.dataset.holeShape === cfg.holeShape);

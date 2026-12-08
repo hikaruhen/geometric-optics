@@ -98,8 +98,13 @@ export function createDefaultBenchConfig(unitId) {
         customN: 1.52,
         laserY: -20,
         laserAngleDeg: 16,
+        laser2Enabled: false,
+        laser2Y: -36,
+        laser2AngleDeg: 0,
+        laser2WavelengthMode: 'same', // 'same' | 'custom'
+        laser2WavelengthNm: 430,
         block1: { cx: -20, cy: 36, angleDeg: 0 },
-        block2: { cx: 55, cy: -18, angleDeg: 180 },
+        block2: { cx: 36, cy: -18, angleDeg: 180 },
         showScreen: true,
         showNormals: false,
         showInternalRefl: false,
@@ -308,11 +313,20 @@ export function createStore() {
 
     // Align Prism defaults cleanly when switching shape
     if (unitKey === 'prism' && 'shape' in patch) {
-      if (patch.shape === PRISM_SHAPES.DOUBLE_PRISM) {
+      if (patch.shape === PRISM_SHAPES.DOUBLE_FOCUS) {
+        bench.laserY = 36;
+        bench.laserAngleDeg = 0;
+        bench.laser2Enabled = true;
+        bench.laser2Y = -36;
+        bench.laser2AngleDeg = 0;
+        bench.block1 = { cx: -55, cy: 32.5, angleDeg: 0 };
+        bench.block2 = { cx: -55, cy: -32.5, angleDeg: 180 };
+      } else if (patch.shape === PRISM_SHAPES.DOUBLE_PRISM) {
         bench.laserY = -22;
         bench.laserAngleDeg = 12;
-        bench.block1 = { cx: -75, cy: 0, angleDeg: 0 };
-        bench.block2 = { cx: 55, cy: -18, angleDeg: 180 };
+        bench.laser2Enabled = false;
+        bench.block1 = { cx: -64, cy: 0, angleDeg: 0 };
+        bench.block2 = { cx: 36, cy: -18, angleDeg: 180 };
       } else if (patch.shape === PRISM_SHAPES.PRISM) {
         bench.laserY = -20;
         bench.laserAngleDeg = 16;

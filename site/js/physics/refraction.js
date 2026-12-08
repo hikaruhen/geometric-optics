@@ -17,10 +17,10 @@ export const MEDIA_PRESETS = Object.freeze([
 export const REFRACTION_LIMITS = Object.freeze({
   n: { min: 1.0, max: 2.42, step: 0.01 },
   incidentDeg: { min: 0, max: 88, default: 45 },
-  fishX: { min: -210, max: -25, default: -105 },
+  fishX: { min: -210, max: -25, default: -55 },
   fishDepth: { min: 35, max: 130, default: 95 },
-  eyeX: { min: 25, max: 230, default: 115 },
-  eyeHeight: { min: 45, max: 135, default: 92 },
+  eyeX: { min: 25, max: 230, default: 55 },
+  eyeHeight: { min: 45, max: 135, default: 105 },
 });
 
 const DEG2RAD = Math.PI / 180;

@@ -7,7 +7,12 @@
  */
 
 import { PARAM_LIMITS, applyKeyPointSnap, clamp, traceRays } from '../physics/optics.js';
-import { PINHOLE_LIMITS, computePinholeState } from '../physics/pinhole.js';
+import {
+  PINHOLE_LIMITS,
+  PROJECT_3D_SCALE_X,
+  computePinholeState,
+  project3D,
+} from '../physics/pinhole.js';
 import { computePrismScene } from '../physics/prism.js';
 import {
   ELEMENT_CHOICES,
@@ -23,7 +28,7 @@ import {
 import { renderOpticsSvg } from '../ui/optics-svg.js';
 import { createHitLayer } from '../ui/hit-layer.js';
 import { renderRayLegend } from './sim-view.js';
-import { renderPinholeSvg } from './pinhole-view.js';
+import { renderPinholeRayLegend, renderPinholeSvg } from './pinhole-view.js';
 import { renderRefractionSvg } from './refraction-view.js';
 import { renderPrismSvg } from './prism-view.js';
 import { renderColorSvg } from './color-view.js';
@@ -164,6 +169,7 @@ export function createQuizView(store) {
         ...question.sceneSpec,
         screenX,
       });
+      renderPinholeRayLegend(rayLegendEl, ans.revealed);
       renderPinholeSvg(svgEl, pinholeState, {
         showRays: ans.revealed,
         showImage: ans.revealed,
@@ -176,13 +182,14 @@ export function createQuizView(store) {
       });
 
       if (question.type === QUIZ_TYPES.PINHOLE_DRAG && !ans.solved) {
+        const scr2D = project3D(pinholeState.screenX, 0, 0);
         hitLayer.sync([
           {
             id: 'quiz-pinhole-screen',
-            wx: pinholeState.screenX - 24,
-            wy: 108,
+            wx: scr2D.x - 24,
+            wy: 84,
             wWidth: 48,
-            wHeight: 216,
+            wHeight: 172,
             minWidthPx: 48,
             minHeightPx: 48,
             zIndex: 6,
@@ -192,7 +199,7 @@ export function createQuizView(store) {
             getSnapshot: () => ({ pinholeScreenX: ans.pinholeScreenX }),
             onDrag: (curWorld, delta, snap) => {
               const nextSX = clamp(
-                Math.round(snap.pinholeScreenX + delta.dx),
+                Math.round(snap.pinholeScreenX + delta.dx / PROJECT_3D_SCALE_X),
                 pinholeState.pinholeX + 28,
                 PINHOLE_LIMITS.screenX.max,
               );

@@ -25,6 +25,7 @@ export const SPECTRUM_RAYS = Object.freeze([
 
 export const PRISM_SHAPES = Object.freeze({
   PRISM: 'prism',
+  DOUBLE_FOCUS: 'double-focus',
   DOUBLE_PRISM: 'double-prism',
   RECT: 'rect',
   SEMICIRCLE: 'semicircle',
@@ -97,6 +98,19 @@ export function buildOpticalBlockGeometry(block) {
       { x: 0, y: R }, // top apex
       { x: -R * Math.cos(Math.PI / 6), y: -R * Math.sin(Math.PI / 6) }, // bottom-left
       { x: R * Math.cos(Math.PI / 6), y: -R * Math.sin(Math.PI / 6) }, // bottom-right
+    ];
+    const verts = localVerts.map((v) => rotatePoint(v.x, v.y, cx, cy, rad));
+    return { kind: 'polygon', verts, cx, cy, angleDeg, size };
+  }
+
+  if (shape === 'focus-prism') {
+    // Isosceles focusing prism (apex angle ~38 deg) so horizontal parallel rays refract smoothly without TIR
+    const H = size; // default ~96
+    const halfBase = H * Math.tan(19 * DEG2RAD);
+    const localVerts = [
+      { x: 0, y: (2 * H) / 3 }, // apex
+      { x: -halfBase, y: -H / 3 }, // bottom-left
+      { x: halfBase, y: -H / 3 }, // bottom-right
     ];
     const verts = localVerts.map((v) => rotatePoint(v.x, v.y, cx, cy, rad));
     return { kind: 'polygon', verts, cx, cy, angleDeg, size };
@@ -361,6 +375,28 @@ function traceSingleRay({ origin, dir, nGlass, geoms, maxBounces = 6, showIntern
  * Full prism scene simulation: builds block geometry, traces white / mono / 5-beam rays,
  * and calculates white-screen spectrum spots + recombination indicator for double-prism.
  */
+function intersectInfiniteRays(segA, segB) {
+  if (!segA || !segB) return null;
+  const dx1 = segA.to.x - segA.from.x;
+  const dy1 = segA.to.y - segA.from.y;
+  const dx2 = segB.to.x - segB.from.x;
+  const dy2 = segB.to.y - segB.from.y;
+  const denom = dx1 * dy2 - dy1 * dx2;
+  if (Math.abs(denom) < 1e-6) return null;
+  const rx = segB.from.x - segA.from.x;
+  const ry = segB.from.y - segA.from.y;
+  const t1 = (rx * dy2 - ry * dx2) / denom;
+  const t2 = (rx * dy1 - ry * dx1) / denom;
+  if (t1 <= 0.02 || t2 <= 0.02) return null;
+  const x = segA.from.x + t1 * dx1;
+  const y = segA.from.y + t1 * dy1;
+  if (x < -250 || x > 295 || Math.abs(y) > 152) return null;
+  return { x, y };
+}
+
+/**
+ * Compute full prism/block scene with single or dual independent light sources.
+ */
 export function computePrismScene({
   shape = PRISM_SHAPES.PRISM,
   lightMode = 'white', // 'white' | 'mono' | 'five'
@@ -369,10 +405,15 @@ export function computePrismScene({
   customN = 1.52,
   laserY = -20,
   laserAngleDeg = 16,
+  laser2Enabled = false,
+  laser2Y = -36,
+  laser2AngleDeg = 0,
+  laser2WavelengthMode = 'same', // 'same' | 'custom'
+  laser2WavelengthNm = 430,
   block1 = { cx: -20, cy: 36, angleDeg: 0 },
-  block2 = { cx: 65, cy: -14, angleDeg: 180 },
+  block2 = { cx: 36, cy: -18, angleDeg: 180 },
   showInternalRefl = false,
-  screenX = 250,
+  screenX = 224,
 }) {
   const mat = PRISM_MATERIALS.find((m) => m.id === materialId) || {
     id: 'custom',
@@ -403,6 +444,25 @@ export function computePrismScene({
         size: 102,
       }),
     );
+  } else if (shape === PRISM_SHAPES.DOUBLE_FOCUS) {
+    blocks.push(
+      buildOpticalBlockGeometry({
+        shape: 'focus-prism',
+        cx: block1.cx,
+        cy: block1.cy,
+        angleDeg: block1.angleDeg,
+        size: 96,
+      }),
+    );
+    blocks.push(
+      buildOpticalBlockGeometry({
+        shape: 'focus-prism',
+        cx: block2.cx,
+        cy: block2.cy,
+        angleDeg: block2.angleDeg,
+        size: 96,
+      }),
+    );
   } else {
     blocks.push(
       buildOpticalBlockGeometry({
@@ -420,80 +480,93 @@ export function computePrismScene({
   const rad = clamp(laserAngleDeg, -45, 45) * DEG2RAD;
   const dir = { dx: Math.cos(rad), dy: Math.sin(rad) };
 
-  const tracedBeams = [];
+  const l2Y = clamp(laser2Y, -110, 110);
+  const rad2 = clamp(laser2AngleDeg, -45, 45) * DEG2RAD;
+  const dir2 = { dx: Math.cos(rad2), dy: Math.sin(rad2) };
+
   const allNormals = [];
 
-  if (lightMode === 'white') {
-    for (const sp of SPECTRUM_RAYS) {
-      const nLam = computeCauchyN(sp.nm, nBase, dispB);
+  function traceSource(sourceIndex, originY, angleRad, dirVec, monoNm) {
+    const beams = [];
+    if (lightMode === 'white') {
+      for (const sp of SPECTRUM_RAYS) {
+        const nLam = computeCauchyN(sp.nm, nBase, dispB);
+        const res = traceSingleRay({
+          origin: { x: laserX, y: originY },
+          dir: dirVec,
+          nGlass: nLam,
+          geoms: blocks,
+          showInternalRefl,
+        });
+        beams.push({
+          source: sourceIndex,
+          id: sp.id,
+          name: sp.name,
+          nm: sp.nm,
+          color: sp.color,
+          n: nLam,
+          ...res,
+        });
+        if (sp.id === 'yellow') {
+          allNormals.push(...res.normals);
+        }
+      }
+    } else if (lightMode === 'mono') {
+      const nm = clamp(monoNm, 400, 680);
+      const nLam = computeCauchyN(nm, nBase, dispB);
       const res = traceSingleRay({
-        origin: { x: laserX, y: lY },
-        dir,
+        origin: { x: laserX, y: originY },
+        dir: dirVec,
         nGlass: nLam,
         geoms: blocks,
         showInternalRefl,
       });
-      tracedBeams.push({
-        id: sp.id,
-        name: sp.name,
-        nm: sp.nm,
-        color: sp.color,
+      beams.push({
+        source: sourceIndex,
+        id: 'mono',
+        name: `${Math.round(nm)}nm`,
+        nm,
+        color: wavelengthToHex(nm),
         n: nLam,
         ...res,
       });
-      if (sp.id === 'yellow') {
-        allNormals.push(...res.normals);
+      allNormals.push(...res.normals);
+    } else {
+      const nLam = computeCauchyN(580, nBase, dispB);
+      const offsets = laser2Enabled ? [-16, 0, 16] : [-32, -16, 0, 16, 32];
+      const perpX = -Math.sin(angleRad);
+      const perpY = Math.cos(angleRad);
+      for (let i = 0; i < offsets.length; i += 1) {
+        const off = offsets[i];
+        const res = traceSingleRay({
+          origin: { x: laserX + perpX * off, y: originY + perpY * off },
+          dir: dirVec,
+          nGlass: nLam,
+          geoms: blocks,
+          showInternalRefl,
+        });
+        beams.push({
+          source: sourceIndex,
+          id: `beam-${sourceIndex}-${i}`,
+          name: `光束${i + 1}`,
+          nm: 580,
+          color: sourceIndex === 1 ? '#fde047' : '#38bdf8',
+          n: nLam,
+          ...res,
+        });
+        if (i === Math.floor(offsets.length / 2)) allNormals.push(...res.normals);
       }
     }
-  } else if (lightMode === 'mono') {
-    const nm = clamp(wavelengthNm, 400, 680);
-    const nLam = computeCauchyN(nm, nBase, dispB);
-    const res = traceSingleRay({
-      origin: { x: laserX, y: lY },
-      dir,
-      nGlass: nLam,
-      geoms: blocks,
-      showInternalRefl,
-    });
-    tracedBeams.push({
-      id: 'mono',
-      name: `${Math.round(nm)}nm`,
-      nm,
-      color: wavelengthToHex(nm),
-      n: nLam,
-      ...res,
-    });
-    allNormals.push(...res.normals);
-  } else {
-    // 5 parallel beams
-    const nLam = computeCauchyN(580, nBase, dispB);
-    const offsets = [-32, -16, 0, 16, 32];
-    const perpX = -Math.sin(rad);
-    const perpY = Math.cos(rad);
-    for (let i = 0; i < offsets.length; i += 1) {
-      const off = offsets[i];
-      const res = traceSingleRay({
-        origin: { x: laserX + perpX * off, y: lY + perpY * off },
-        dir,
-        nGlass: nLam,
-        geoms: blocks,
-        showInternalRefl,
-      });
-      tracedBeams.push({
-        id: `beam-${i}`,
-        name: `光束${i + 1}`,
-        nm: 580,
-        color: '#fde047',
-        n: nLam,
-        ...res,
-      });
-      if (i === 2) allNormals.push(...res.normals);
-    }
+    return beams;
   }
+
+  const tracedBeams = traceSource(1, lY, rad, dir, wavelengthNm);
+  const effectiveNm2 = laser2WavelengthMode === 'custom' ? laser2WavelengthNm : wavelengthNm;
+  const tracedBeams2 = laser2Enabled ? traceSource(2, l2Y, rad2, dir2, effectiveNm2) : [];
 
   // Compute screen hits at x = screenX for spectrum display
   const screenHits = [];
-  for (const beam of tracedBeams) {
+  for (const beam of [...tracedBeams, ...tracedBeams2]) {
     const lastSeg = [...beam.segments].reverse().find((s) => !s.isReflection);
     if (!lastSeg) continue;
     const { from, to } = lastSeg;
@@ -502,6 +575,7 @@ export function computePrismScene({
       const yHit = from.y + t * (to.y - from.y);
       if (Math.abs(yHit) <= 145) {
         screenHits.push({
+          source: beam.source,
           id: beam.id,
           name: beam.name,
           color: beam.color,
@@ -512,7 +586,22 @@ export function computePrismScene({
     }
   }
 
-  // Check if double-prism recombined white light (spread of exit angles < 2.5 deg and rays passed through both blocks)
+  // Compute convergence / focus point when two light sources are active
+  let focusPoint = null;
+  if (laser2Enabled && tracedBeams.length > 0 && tracedBeams2.length > 0) {
+    const pickRep = (arr) =>
+      arr.find((b) => b.id === 'green') || arr[Math.floor(arr.length / 2)];
+    const rep1 = pickRep(tracedBeams);
+    const rep2 = pickRep(tracedBeams2);
+    const last1 = rep1 ? [...rep1.segments].reverse().find((s) => !s.isReflection) : null;
+    const last2 = rep2 ? [...rep2.segments].reverse().find((s) => !s.isReflection) : null;
+    // Only mark focus if at least one beam refracted through a block (segments.length >= 3)
+    if (rep1.segments.length >= 3 && rep2.segments.length >= 3) {
+      focusPoint = intersectInfiniteRays(last1, last2);
+    }
+  }
+
+  // Check if double-prism recombined white light (spread of exit angles < 2.8 deg and rays passed through both blocks)
   let recombinedWhite = false;
   if (shape === PRISM_SHAPES.DOUBLE_PRISM && lightMode === 'white' && tracedBeams.length === 7) {
     const red = tracedBeams[0];
@@ -540,11 +629,18 @@ export function computePrismScene({
     laserX,
     laserY: lY,
     laserAngleDeg,
+    laser2Enabled,
+    laser2Y: l2Y,
+    laser2AngleDeg,
+    laser2WavelengthMode,
+    laser2WavelengthNm: effectiveNm2,
     blocks,
     tracedBeams,
+    tracedBeams2,
     normals: allNormals,
     screenX,
     screenHits,
+    focusPoint,
     recombinedWhite,
     dispersionSpreadDeg,
     redDeflectionDeg: redBeam ? redBeam.deflectionDeg : null,
