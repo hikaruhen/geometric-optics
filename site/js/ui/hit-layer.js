@@ -9,7 +9,7 @@
  */
 
 const DRAG_THRESHOLD_PX = 10;
-const MIN_HIT_PX = 48;
+const MIN_HIT_PX = 46;
 
 export function createHitLayer(svgEl, overlayEl) {
   const nodes = new Map();
@@ -27,32 +27,45 @@ export function createHitLayer(svgEl, overlayEl) {
     return { x: svgPt.x, y: -svgPt.y };
   }
 
-  function worldRectToOverlayPx(wx, wy, wWidth, wHeight) {
+  function worldRectToOverlayPx(spec) {
     const ctm = svgEl.getScreenCTM();
     const overlayRect = overlayEl.getBoundingClientRect();
     if (!ctm || overlayRect.width === 0) return null;
 
     const pt1 = svgEl.createSVGPoint();
-    pt1.x = wx;
-    pt1.y = -wy;
+    pt1.x = spec.wx;
+    pt1.y = -spec.wy;
     const s1 = pt1.matrixTransform(ctm);
 
     const pt2 = svgEl.createSVGPoint();
-    pt2.x = wx + wWidth;
-    pt2.y = -(wy - wHeight);
+    pt2.x = spec.wx + spec.wWidth;
+    pt2.y = -(spec.wy - spec.wHeight);
     const s2 = pt2.matrixTransform(ctm);
 
     const rawW = Math.abs(s2.x - s1.x);
     const rawH = Math.abs(s2.y - s1.y);
     const cx = (s1.x + s2.x) / 2 - overlayRect.left;
     const cy = (s1.y + s2.y) / 2 - overlayRect.top;
+    const anchorY = s1.y - overlayRect.top;
 
-    const width = Math.max(MIN_HIT_PX, rawW);
-    const height = Math.max(MIN_HIT_PX, rawH);
+    const minW = spec.minWidthPx ?? MIN_HIT_PX;
+    const minH = spec.minHeightPx ?? MIN_HIT_PX;
+    const width = Math.max(minW, rawW);
+    const height = Math.max(minH, rawH);
+    const offsetY = spec.offsetPxY || 0;
+
+    let top;
+    if (spec.alignY === 'bottom-at-wy') {
+      top = anchorY + offsetY - height;
+    } else if (spec.alignY === 'top-at-wy') {
+      top = anchorY + offsetY;
+    } else {
+      top = cy - height / 2 + offsetY;
+    }
 
     return {
       left: cx - width / 2,
-      top: cy - height / 2,
+      top,
       width,
       height,
     };
@@ -257,7 +270,7 @@ export function createHitLayer(svgEl, overlayEl) {
         activeDrag.spec = spec;
       }
 
-      const rect = worldRectToOverlayPx(spec.wx, spec.wy, spec.wWidth, spec.wHeight);
+      const rect = worldRectToOverlayPx(spec);
       if (!rect || !spec.enabled) {
         entry.el.style.display = 'none';
         continue;

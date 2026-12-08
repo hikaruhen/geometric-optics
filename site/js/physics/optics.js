@@ -266,24 +266,24 @@ export function classifyObjectPosition(p, focalMag, elementType) {
   ) {
     return {
       code: 'mirror-front',
-      shortLabel: '鏡前任意位置',
+      shortLabel: '物：鏡前',
       fullLabel: '鏡前任意位置',
     };
   }
 
   if (Math.abs(p - focalMag) <= FOCAL_TOLERANCE_CM) {
-    return { code: 'eqf', shortLabel: '= F', fullLabel: '焦點上 (= F)' };
+    return { code: 'eqf', shortLabel: '物：=F', fullLabel: '焦點上 (= F)' };
   }
   if (Math.abs(p - 2 * focalMag) <= FOCAL_TOLERANCE_CM * 1.4) {
-    return { code: 'eq2f', shortLabel: '= 2F', fullLabel: '二倍焦距上 (= 2F)' };
+    return { code: 'eq2f', shortLabel: '物：=2F', fullLabel: '二倍焦距上 (= 2F)' };
   }
   if (p > 2 * focalMag) {
-    return { code: 'gt2f', shortLabel: '> 2F', fullLabel: '二倍焦距外 (> 2F)' };
+    return { code: 'gt2f', shortLabel: '物：>2F', fullLabel: '二倍焦距外 (> 2F)' };
   }
   if (p > focalMag) {
-    return { code: 'between', shortLabel: 'F ~ 2F', fullLabel: '焦點與二倍焦距間 (F~2F)' };
+    return { code: 'between', shortLabel: '物：F~2F', fullLabel: '焦點與二倍焦距間 (F~2F)' };
   }
-  return { code: 'ltf', shortLabel: '< F', fullLabel: '焦點內 (< F)' };
+  return { code: 'ltf', shortLabel: '物：<F', fullLabel: '焦點內 (< F)' };
 }
 
 /**
@@ -293,12 +293,14 @@ export function classifyImagePosition({ elementType, focalMag, status, p, q, ima
   if (status === 'no-image') {
     return {
       code: 'infinity',
+      shortLabel: '像：無窮遠',
       label: '無窮遠（不成像）',
     };
   }
   if (status !== 'ok') {
     return {
       code: 'invalid',
+      shortLabel: '像：—',
       label: '—',
     };
   }
@@ -307,6 +309,7 @@ export function classifyImagePosition({ elementType, focalMag, status, p, q, ima
   if (elementType === ELEMENT_TYPES.PLANE_MIRROR) {
     return {
       code: 'behind-equal',
+      shortLabel: '像：鏡後等距',
       label: '鏡後與物等距',
     };
   }
@@ -315,33 +318,33 @@ export function classifyImagePosition({ elementType, focalMag, status, p, q, ima
   if (lens) {
     if (imageType === 'real') {
       if (Math.abs(absQ - 2 * focalMag) <= Math.max(2.2, 0.03 * focalMag)) {
-        return { code: 'opp-eq2f', label: '異側二倍焦距上 (= 2F)' };
+        return { code: 'opp-eq2f', shortLabel: '像：異側 =2F', label: '異側二倍焦距上 (= 2F)' };
       }
       if (absQ > 2 * focalMag) {
-        return { code: 'opp-gt2f', label: '異側二倍焦距外 (> 2F)' };
+        return { code: 'opp-gt2f', shortLabel: '像：異側 >2F', label: '異側二倍焦距外 (> 2F)' };
       }
-      return { code: 'opp-between', label: '異側焦點與二倍焦距間 (F~2F)' };
+      return { code: 'opp-between', shortLabel: '像：異側 F~2F', label: '異側焦點與二倍焦距間 (F~2F)' };
     }
     if (elementType === ELEMENT_TYPES.CONCAVE_LENS) {
-      return { code: 'same-ltf', label: '同側焦點內 (< F)' };
+      return { code: 'same-ltf', shortLabel: '像：同側 <F', label: '同側焦點內 (< F)' };
     }
-    return { code: 'same-behind-object', label: '同側物體後方' };
+    return { code: 'same-behind-object', shortLabel: '像：同側後方', label: '同側物體後方' };
   }
 
   if (imageType === 'real') {
     if (Math.abs(absQ - 2 * focalMag) <= Math.max(2.2, 0.03 * focalMag)) {
-      return { code: 'front-eq2f', label: '鏡前二倍焦距上 (= 2F)' };
+      return { code: 'front-eq2f', shortLabel: '像：鏡前 =2F', label: '鏡前二倍焦距上 (= 2F)' };
     }
     if (absQ > 2 * focalMag) {
-      return { code: 'front-gt2f', label: '鏡前二倍焦距外 (> 2F)' };
+      return { code: 'front-gt2f', shortLabel: '像：鏡前 >2F', label: '鏡前二倍焦距外 (> 2F)' };
     }
-    return { code: 'front-between', label: '鏡前焦點與二倍焦距間 (F~2F)' };
+    return { code: 'front-between', shortLabel: '像：鏡前 F~2F', label: '鏡前焦點與二倍焦距間 (F~2F)' };
   }
 
   if (elementType === ELEMENT_TYPES.CONVEX_MIRROR) {
-    return { code: 'behind-ltf', label: '鏡後焦點內 (< F)' };
+    return { code: 'behind-ltf', shortLabel: '像：鏡後 <F', label: '鏡後焦點內 (< F)' };
   }
-  return { code: 'behind-magnified', label: '鏡後（較物距遠）' };
+  return { code: 'behind-magnified', shortLabel: '像：鏡後較遠', label: '鏡後（較物距遠）' };
 }
 
 /**
@@ -359,20 +362,22 @@ export function describeImageProperties({
   if (status === 'no-image') {
     return {
       code: 'no-image',
+      shortLabel: objectKind === 'lamp' ? '無法聚焦' : '平行光不成像',
       label: objectKind === 'lamp' ? '平行光（無法於紙屏聚焦）' : '平行光不成像',
     };
   }
   if (status !== 'ok') {
-    return { code: 'invalid', label: '—' };
+    return { code: 'invalid', shortLabel: '—', label: '—' };
   }
   if (objectKind === 'lamp') {
     return imageType === 'real'
-      ? { code: 'lamp-real-focus', label: '可聚焦實像亮點' }
-      : { code: 'lamp-virtual-diverge', label: '發散光（虛像，無法聚焦）' };
+      ? { code: 'lamp-real-focus', shortLabel: '聚焦亮點', label: '可聚焦實像亮點' }
+      : { code: 'lamp-virtual-diverge', shortLabel: '無法聚焦', label: '發散光（虛像，無法聚焦）' };
   }
   if (Math.abs(objectY) < 1e-6) {
     return {
       code: `axis-point-${imageType}`,
+      shortLabel: imageType === 'real' ? '主軸點實像' : '主軸點虛像',
       label: imageType === 'real' ? '主軸上點實像（像高 0 cm）' : '主軸上點虛像（像高 0 cm）',
     };
   }
@@ -381,9 +386,11 @@ export function describeImageProperties({
   const sizeText =
     sizeRelation === 'magnified' ? '放大' : sizeRelation === 'diminished' ? '縮小' : '等大';
   const typeText = imageType === 'real' ? '實像' : '虛像';
+  const label = `${orientText}${sizeText}${typeText}`;
   return {
     code: `${orientation}-${sizeRelation}-${imageType}`,
-    label: `${orientText}${sizeText}${typeText}`,
+    shortLabel: label,
+    label,
   };
 }
 
@@ -738,6 +745,7 @@ export function computeScreenSpot({
       spotRadius: 40,
       intensity: 0.08,
       defocusCm: null,
+      shortStatus: '無法聚焦',
       statusText: '無法於紙屏聚焦',
     };
   }
@@ -753,6 +761,7 @@ export function computeScreenSpot({
       spotRadius: halfD,
       intensity: 0.05,
       defocusCm: null,
+      shortStatus: '無法聚焦',
       statusText: '紙屏位於入射側',
     };
   }
@@ -767,6 +776,7 @@ export function computeScreenSpot({
       spotRadius: clamp(halfD * 0.9, 24, 68),
       intensity: 0.22,
       defocusCm: null,
+      shortStatus: '無法聚焦',
       statusText: '平行光不成像，紙屏呈散射光斑',
     };
   }
@@ -781,6 +791,7 @@ export function computeScreenSpot({
       spotRadius: radius,
       intensity: clamp(14 / radius, 0.08, 0.24),
       defocusCm: null,
+      shortStatus: '無法聚焦',
       statusText: '虛像無法投射聚焦於紙屏',
     };
   }
@@ -801,6 +812,7 @@ export function computeScreenSpot({
     spotRadius,
     intensity,
     defocusCm,
+    shortStatus: isFocused ? '已聚焦' : `偏離 ${Math.round(defocusCm)}cm`,
     statusText: isFocused
       ? '紙屏已聚焦：呈現清晰實像亮點'
       : `紙屏偏離實像位置 ${Math.round(defocusCm)} cm（光斑模糊）`,

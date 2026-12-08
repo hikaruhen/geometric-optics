@@ -530,40 +530,40 @@ function buildObjectGraphic({
     g.appendChild(wrap);
   }
 
-  // Subtle horizontal drag affordance pill on the axis (touch-friendly cue without needing hover)
+  // Subtle horizontal drag affordance pill below axis (clear separation from top height handle)
   if (showDragAffordance && !isImage) {
-    const baseY = clampedY >= 0 ? 5.5 : -5.5;
+    const baseY = clampedY >= 0 ? 7.5 : -7.5;
     g.appendChild(
       el('rect', {
         x: x - 14,
-        y: baseY - 3.5,
+        y: baseY - 3.8,
         width: 28,
-        height: 7,
-        rx: 3.5,
-        fill: 'rgba(250, 204, 21, 0.22)',
-        stroke: 'rgba(250, 204, 21, 0.72)',
-        'stroke-width': 1.1,
+        height: 7.6,
+        rx: 3.8,
+        fill: 'rgba(250, 204, 21, 0.24)',
+        stroke: 'rgba(250, 204, 21, 0.78)',
+        'stroke-width': 1.15,
       }),
     );
     g.appendChild(
       el('path', {
         d: `M ${x - 8} ${baseY} L ${x - 5} ${baseY - 2} M ${x - 8} ${baseY} L ${x - 5} ${baseY + 2} M ${x + 8} ${baseY} L ${x + 5} ${baseY - 2} M ${x + 8} ${baseY} L ${x + 5} ${baseY + 2}`,
         stroke: '#fef08a',
-        'stroke-width': 1.1,
+        'stroke-width': 1.15,
         'stroke-linecap': 'round',
       }),
     );
   }
 
-  // Independent top height drag handle (vertical drag only, prevents hand-shake drift!)
+  // Independent top height drag handle (vertical drag only, clearly above tip)
   if (showHeightHandle && !isImage) {
     const tipSvgY = -clampedY;
-    const handleY = tipSvgY + (clampedY >= 0 ? -9 : 9);
+    const handleY = tipSvgY + (clampedY >= 0 ? -11.5 : 11.5);
     g.appendChild(
       el('circle', {
         cx: x,
         cy: handleY,
-        r: 5.5,
+        r: 6,
         fill: 'rgba(56, 189, 248, 0.28)',
         stroke: '#7dd3fc',
         'stroke-width': 1.6,
@@ -571,10 +571,10 @@ function buildObjectGraphic({
     );
     g.appendChild(
       el('path', {
-        d: `M ${x} ${handleY - 3} L ${x} ${handleY + 3} M ${x - 2} ${handleY - 1.5} L ${x} ${handleY - 3.5} L ${x + 2} ${handleY - 1.5} M ${x - 2} ${handleY + 1.5} L ${x} ${handleY + 3.5} L ${x + 2} ${handleY + 1.5}`,
+        d: `M ${x} ${handleY - 3.2} L ${x} ${handleY + 3.2} M ${x - 2.1} ${handleY - 1.5} L ${x} ${handleY - 3.6} L ${x + 2.1} ${handleY - 1.5} M ${x - 2.1} ${handleY + 1.5} L ${x} ${handleY + 3.6} L ${x + 2.1} ${handleY + 1.5}`,
         fill: 'none',
         stroke: '#e0f2fe',
-        'stroke-width': 1.1,
+        'stroke-width': 1.15,
         'stroke-linecap': 'round',
         'stroke-linejoin': 'round',
       }),
@@ -1345,7 +1345,7 @@ export function renderOpticsSvg(svgEl, scene) {
       }),
     );
 
-    const objLabelY = scene.objectY >= 0 ? 23 : -15;
+    const objLabelY = scene.objectY >= 0 ? 27 : -18;
     labelG.appendChild(
       textNode(scene.objectKind === 'lamp' ? '光源' : '物體', {
         x: clamp(scene.objectX, -290, 290),

@@ -131,6 +131,7 @@ export function createStore() {
       paused: true,
       showHelpModal: false,
       showConfirmResetModal: false,
+      showSettingsDrawer: false,
     },
     ephemeral: {
       draggingId: null,
@@ -164,6 +165,7 @@ export function createStore() {
     state.ephemeral.snappedLabel = null;
     state.ephemeral.selectedTargetId = null;
     state.playIntent.showConfirmResetModal = false;
+    state.playIntent.showSettingsDrawer = false;
     notify();
   }
 
@@ -220,6 +222,11 @@ export function createStore() {
 
   function setConfirmResetModal(open) {
     state.playIntent.showConfirmResetModal = Boolean(open);
+    notify();
+  }
+
+  function setSettingsDrawer(open) {
+    state.playIntent.showSettingsDrawer = Boolean(open);
     notify();
   }
 
@@ -307,6 +314,7 @@ export function createStore() {
     setEphemeral,
     setHelpModal,
     setConfirmResetModal,
+    setSettingsDrawer,
     startQuizLevel,
     exitQuizLevel,
     updateQuizAnswer,
