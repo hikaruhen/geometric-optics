@@ -223,7 +223,7 @@ export const QUIZ_LEVELS = Object.freeze([
         objectX: -105,
         objectY: 44,
         objectKind: 'candle',
-        prompt: '觀察蠟燭與異側出現的倒立放大實像，中央遮罩內是什麼光學元件？',
+        prompt: '請觀察舞台上蠟燭與成像的相對位置、正倒與大小，判斷中央遮罩內是哪一種光學元件？',
         hint: '實像出現在物體的「異側」，代表光線穿透元件並會聚。',
       },
       {
@@ -246,7 +246,7 @@ export const QUIZ_LEVELS = Object.freeze([
         objectX: -185,
         objectY: 54,
         objectKind: 'arrow',
-        prompt: '觀察物體與實像出現在同一側且倒立縮小，判斷中央遮罩內的元件。',
+        prompt: '比較舞台上箭頭與成像的位置及正倒大小，推測中央遮罩內隱藏的是哪一種光學元件？',
         hint: '實像與物體位在「同一側（鏡前）」，表示光線是經由反射會聚而成。',
       },
       {
@@ -268,7 +268,7 @@ export const QUIZ_LEVELS = Object.freeze([
         objectX: -120,
         objectY: 56,
         objectKind: 'penguin',
-        prompt: '觀察物體與對側等距、等大的正立虛像，判斷中央遮罩內是什麼元件？',
+        prompt: '請觀察企鵝與成像的距離、面向與大小，判斷中央遮罩內是什麼光學元件？',
         hint: '像與物等距、等大且為正立虛像，是平面鏡最經典的性質。',
       },
       {
@@ -291,7 +291,7 @@ export const QUIZ_LEVELS = Object.freeze([
         objectX: -48,
         objectY: 40,
         objectKind: 'penguin',
-        prompt: '企鵝與放大正立虛像出現在「同一側」，中央遮罩內是哪一種元件？',
+        prompt: '請觀察企鵝與成像的同側／對側關係及放大情形，判斷中央遮罩內是哪一種元件？',
         hint: '同側放大虛像是放大鏡的效果；若為凹面鏡，虛像會出現在鏡後（對側）。',
       },
       {
@@ -302,7 +302,7 @@ export const QUIZ_LEVELS = Object.freeze([
         objectX: -48,
         objectY: 40,
         objectKind: 'candle',
-        prompt: '蠟燭在左側，而「正立放大虛像」出現在右側，中央遮罩內是什麼元件？',
+        prompt: '請觀察蠟燭與成像的相對位置、大小與虛實樣式，判斷中央遮罩內是什麼光學元件？',
         hint: '在鏡後（對側）產生「放大」的正立虛像，唯有凹面鏡（物體於焦點內）辦得到。',
       },
     ],

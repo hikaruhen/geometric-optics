@@ -42,34 +42,34 @@
 
     <!-- Exploration Mode Workspace (Lens / Mirror) -->
     <main id="sim-workspace" class="workspace">
-      <!-- Object Position / Image Position / Properties Info Strip -->
+      <!-- Object Position / Image Position / Properties Info Strip (POE Ready) -->
       <section class="info-strip" aria-label="成像即時資訊">
         <div class="info-cards" id="info-cards">
-          <div class="info-card">
+          <div class="info-card" id="card-obj-pos">
             <span class="info-label">物體位置</span>
             <div class="info-value-row">
               <strong id="info-obj-pos" class="info-main">—</strong>
-              <span id="info-obj-num" class="info-sub">p = —</span>
+              <span id="info-obj-num" class="info-sub">物距 p = —</span>
             </div>
           </div>
-          <div class="info-card">
+          <div class="info-card" id="card-img-pos">
             <span class="info-label">成像位置</span>
             <div class="info-value-row">
               <strong id="info-img-pos" class="info-main">—</strong>
-              <span id="info-img-num" class="info-sub">|q| = —</span>
+              <span id="info-img-num" class="info-sub">像距 |q| = —</span>
             </div>
           </div>
-          <div class="info-card">
+          <div class="info-card" id="card-img-prop">
             <span class="info-label">成像性質</span>
             <div class="info-value-row">
               <strong id="info-img-prop" class="info-main">—</strong>
-              <span id="info-img-mag" class="info-sub">|M| = —</span>
+              <span id="info-img-mag" class="info-sub">放大率 |M| = —</span>
             </div>
           </div>
         </div>
         <div class="info-strip-actions">
           <span id="lamp-screen-badge" class="screen-badge" hidden>紙屏狀態</span>
-          <button type="button" id="btn-toggle-info" class="toggle-info-btn" aria-pressed="true">隱藏資訊</button>
+          <button type="button" id="btn-toggle-info" class="toggle-info-btn" aria-pressed="false">課堂提問（隱藏答案）</button>
         </div>
       </section>
 
@@ -83,20 +83,15 @@
           role="img"
           aria-label="幾何光學光路示意圖"
         ></svg>
+        <div id="sim-ray-legend" class="ray-legend" aria-hidden="true" hidden></div>
         <div id="sim-hit-layer" class="hit-layer"></div>
       </section>
 
       <!-- Quick Jump & Ruler Utility Strip -->
-      <section class="bench-toolbar" aria-label="快捷位置與量測工具">
-        <div class="quick-jump-group" id="quick-jump-group">
-          <span class="toolbar-caption">快速定位：</span>
-          <button type="button" class="pill-btn" data-preset="gt2f">&gt; 2F</button>
-          <button type="button" class="pill-btn" data-preset="eq2f">= 2F</button>
-          <button type="button" class="pill-btn" data-preset="between">F ~ 2F</button>
-          <button type="button" class="pill-btn" data-preset="eqf">= F</button>
-          <button type="button" class="pill-btn" data-preset="ltf">&lt; F</button>
-        </div>
+      <section id="bench-toolbar" class="bench-toolbar" aria-label="快捷位置與量測工具">
+        <div class="quick-jump-group" id="quick-jump-group"></div>
         <div class="utility-group">
+          <span id="utility-caption" class="toolbar-caption" hidden>量測工具：</span>
           <button type="button" id="btn-snap-toggle" class="chip-btn is-active" aria-pressed="true">吸附 F/2F</button>
           <button type="button" id="btn-hruler" class="chip-btn" aria-pressed="false">水平尺</button>
           <button type="button" id="btn-vruler" class="chip-btn" aria-pressed="false">垂直尺</button>
@@ -123,7 +118,7 @@
             <span class="deck-title">光學參數</span>
             <div id="param-mode-toggle" class="mini-seg">
               <button type="button" class="mini-seg-btn is-active" data-param-mode="direct">直接焦距</button>
-              <button type="button" class="mini-seg-btn" data-param-mode="indirect">曲率／折射率</button>
+              <button type="button" id="btn-indirect-mode" class="mini-seg-btn" data-param-mode="indirect">曲率與折射率</button>
             </div>
           </div>
           <div id="param-sliders" class="slider-stack"></div>
@@ -184,6 +179,7 @@
             role="img"
             aria-label="測驗光路圖"
           ></svg>
+          <div id="quiz-ray-legend" class="ray-legend" aria-hidden="true" hidden></div>
           <div id="quiz-hit-layer" class="hit-layer"></div>
         </div>
 
@@ -198,17 +194,35 @@
     <div id="help-modal" class="modal-backdrop" hidden>
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
         <div class="modal-header">
-          <h2 id="help-modal-title">操作說明與物理模型</h2>
+          <h2 id="help-modal-title">操作說明、符號定義與光學作圖法</h2>
           <button type="button" id="btn-close-help" class="icon-btn" aria-label="關閉說明">✕</button>
         </div>
         <div class="modal-body">
           <ul>
-            <li><strong>直接拖曳</strong>：在光學舞台上拖曳蠟燭、箭頭、企鵝或燈泡可自由改變物距與高度；於直接焦距模式下也可直接拖曳 <strong>F</strong> 標記調整焦距。</li>
-            <li><strong>光源與紙屏</strong>：在透鏡分頁選擇「光源」後，拖曳右側紙屏觀察清晰實像與散焦光斑變化。</li>
-            <li><strong>課堂提問模式</strong>：點選資訊列右側「隱藏資訊」可先遮蔽物體位置、成像位置與性質，待討論後再一鍵揭曉。</li>
-            <li><strong>模型邊界說明</strong>：本教具採理想薄透鏡與近軸面鏡公式；物體置於焦點上（p = F）出射光平行不成像，數值欄顯示「—」；不建模厚透鏡球面像差與波長色散。</li>
-            <li><strong>測驗模式</strong>：包含「觀念判斷」「實作拖曳」「元件反推」三種題型，三道關卡皆可直接進入練習。</li>
+            <li><strong>常用符號定義</strong>：<strong>p</strong>＝物距（物體至元件中心距離）、<strong>q</strong>＝像距（成像至元件中心距離）、<strong>f</strong>＝焦距（焦點 F 至元件中心距離）、<strong>M</strong>＝放大率（|像高 ÷ 物高|）。</li>
+            <li><strong>三條主光線作圖法則</strong>：<span class="legend-inline-yellow">黃線</span>＝平行主軸入射後過焦點 F；<span class="legend-inline-green">綠線</span>＝通過透鏡鏡心直進（面鏡則射向頂點對稱反射）；<span class="legend-inline-orange">橘線</span>＝過焦點入射後平行主軸出射。若作圖線超出鏡片直徑，將以淡虛線與理想主平面輔助線呈現。</li>
+            <li><strong>分區拖曳與焦點調整</strong>：拖曳物體本體／底座<strong>僅水平移動</strong>（防手抖改變物高）；拖曳物體頂端<strong>藍色圓點手把</strong>可專門調整物高；直接焦距模式下可拖曳舞台上的 <strong>F</strong> 標記（透鏡左右兩側皆可拖）調整焦距。</li>
+            <li><strong>透鏡「輔助線」與「光源(紙屏)」</strong>：開啟「輔助線」會在透鏡上下邊緣顯示楔形偏折標記，幫助理解凸透鏡會聚與凹透鏡發散；選擇「光源(紙屏)」可拖曳右側不透明紙屏，觀察清晰實像亮點與離焦光斑。</li>
+            <li><strong>課堂提問（POE）模式</strong>：點選「課堂提問（隱藏答案）」會保留物體位置條件，同時隱藏舞台光路、成像與成像資訊卡；討論後點選「揭曉成像與光路」一鍵展開驗證。</li>
+            <li><strong>模型邊界說明</strong>：採理想薄透鏡與近軸面鏡模型；物體於焦點上（p = F）出射光平行不成像（數值欄顯示「—」）；不建模厚透鏡球面像差與色散。</li>
           </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirm Reset Quiz Stars Modal -->
+    <div id="confirm-reset-modal" class="modal-backdrop" hidden>
+      <div class="modal-card modal-card-sm" role="dialog" aria-modal="true" aria-labelledby="confirm-reset-title">
+        <div class="modal-header">
+          <h2 id="confirm-reset-title">確認重設星等進度？</h2>
+          <button type="button" id="btn-confirm-reset-close" class="icon-btn" aria-label="取消重設">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="confirm-desc">此操作將清空所有關卡儲存在本機瀏覽器的星等紀錄，且無法復原。確定要繼續嗎？</p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-confirm-reset-cancel">取消</button>
+          <button type="button" id="btn-confirm-reset-yes" class="danger-solid-btn">確認清空星等</button>
         </div>
       </div>
     </div>

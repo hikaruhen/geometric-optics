@@ -4,9 +4,24 @@
  * Coordinate mapping: svgX = worldX, svgY = -worldY.
  */
 
-import { ELEMENT_META, ELEMENT_TYPES, clamp, isLensElement } from '../physics/optics.js';
+import {
+  ELEMENT_META,
+  ELEMENT_TYPES,
+  SCREEN_HALF_HEIGHT_CM,
+  clamp,
+  getFocalSides,
+  getMirrorSagitta,
+  isLensElement,
+} from '../physics/optics.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// High-contrast 3-color coding for principal rays
+const PRINCIPAL_RAY_COLORS = Object.freeze({
+  parallel: { solid: '#fde047', virtual: '#fef08a' }, // Bright yellow
+  center: { solid: '#4ade80', virtual: '#86efac' }, // Bright emerald green
+  focal: { solid: '#fb923c', virtual: '#fdba74' }, // Bright coral-orange
+});
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -27,14 +42,10 @@ function textNode(text, attrs = {}) {
   return node;
 }
 
-export function worldToSvg(x, y) {
-  return { x, y: -y };
-}
-
 /**
  * Draw crisp arrow head along segment p1 -> p2 at fractional position t.
  */
-function buildRayArrow(p1, p2, t, color, size = 5.5) {
+function buildRayArrow(p1, p2, t, color, size = 5.4, opacity = 1) {
   const x1 = p1.x;
   const y1 = -p1.y;
   const x2 = p2.x;
@@ -44,18 +55,21 @@ function buildRayArrow(p1, p2, t, color, size = 5.5) {
   const len = Math.hypot(dx, dy);
   if (len < 16) return null;
 
-  const cx = x1 + dx * t;
-  const cy = y1 + dy * t;
+  const clampedT = clamp(t, 0.08, 0.92);
+  const cx = x1 + dx * clampedT;
+  const cy = y1 + dy * clampedT;
   const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
   return el('path', {
-    d: `M ${-size} ${-size * 0.62} L ${size * 0.7} 0 L ${-size} ${size * 0.62} Z`,
+    d: `M ${-size} ${-size * 0.62} L ${size * 0.72} 0 L ${-size} ${size * 0.62} Z`,
     fill: color,
+    opacity: opacity.toFixed(2),
     transform: `translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(${angleDeg.toFixed(2)})`,
   });
 }
 
 /**
- * Render optical element geometry (convex/concave lens, concave/convex/plane mirror, or mystery box).
+ * Render optical element geometry (lenses, paraxial shallow-arc mirrors, plane mirror, or mystery box).
+ * Spherical mirror arc uses exact parabola matching optics.js getMirrorSurfaceX(y).
  */
 function buildOpticalElement({ elementType, focalMag, diameter, hiddenMystery = false }) {
   const g = el('g', { class: 'optical-element' });
@@ -91,11 +105,10 @@ function buildOpticalElement({ elementType, focalMag, diameter, hiddenMystery = 
     return g;
   }
 
-  // Curvature bulge proportional to 1 / focalMag for realistic visual feedback
-  const invF = Number.isFinite(focalMag) ? clamp(80 / focalMag, 0.5, 1.8) : 0;
+  const invF = Number.isFinite(focalMag) ? clamp(80 / focalMag, 0.55, 1.8) : 0;
 
   if (elementType === ELEMENT_TYPES.CONVEX_LENS) {
-    const bulge = clamp(10 + 9 * invF, 11, 24);
+    const bulge = clamp(9 + 8 * invF, 10, 21);
     const d = `M 0 ${-halfD} Q ${bulge} 0 0 ${halfD} Q ${-bulge} 0 0 ${-halfD} Z`;
     g.appendChild(
       el('path', {
@@ -105,17 +118,15 @@ function buildOpticalElement({ elementType, focalMag, diameter, hiddenMystery = 
         'stroke-width': 2.2,
       }),
     );
-    // Specular highlight along left face
     g.appendChild(
       el('path', {
-        d: `M ${-bulge * 0.25} ${-halfD * 0.72} Q ${-bulge * 0.62} 0 ${-bulge * 0.25} ${halfD * 0.72}`,
+        d: `M ${-bulge * 0.24} ${-halfD * 0.72} Q ${-bulge * 0.6} 0 ${-bulge * 0.24} ${halfD * 0.72}`,
         fill: 'none',
         stroke: 'rgba(255,255,255,0.45)',
         'stroke-width': 1.8,
         'stroke-linecap': 'round',
       }),
     );
-    // Optical center line
     g.appendChild(
       el('line', {
         x1: 0,
@@ -128,8 +139,8 @@ function buildOpticalElement({ elementType, focalMag, diameter, hiddenMystery = 
       }),
     );
   } else if (elementType === ELEMENT_TYPES.CONCAVE_LENS) {
-    const edgeHalf = clamp(9 + 6 * invF, 11, 18);
-    const waist = clamp(edgeHalf * 0.36, 3.5, 6);
+    const edgeHalf = clamp(9 + 5.5 * invF, 10, 17);
+    const waist = clamp(edgeHalf * 0.36, 3.5, 5.8);
     const d = [
       `M ${-edgeHalf} ${-halfD}`,
       `L ${edgeHalf} ${-halfD}`,
@@ -162,18 +173,18 @@ function buildOpticalElement({ elementType, focalMag, diameter, hiddenMystery = 
     elementType === ELEMENT_TYPES.CONVEX_MIRROR
   ) {
     const isConcave = elementType === ELEMENT_TYPES.CONCAVE_MIRROR;
-    const curve = clamp(9 + 8 * invF, 10, 22);
-    // Reflective surface faces LEFT (-x), with vertex touching EXACTLY x = 0 at y = 0:
-    // Quadratic Bezier midpoint B_x(0.5) = 0.5 * edgeX + 0.5 * (-edgeX) = 0
-    const edgeX = isConcave ? -curve : curve;
+    // Exact shallow paraxial parabola matching optics.js getMirrorSurfaceX(y):
+    // Quadratic Bezier M (edgeX, -halfD) Q (-edgeX, 0) (edgeX, halfD) -> x(y) = edgeX * (y/halfD)^2
+    const sagitta = getMirrorSagitta(elementType, focalMag);
+    const edgeX = isConcave ? -sagitta : sagitta;
     const ctrlX = -edgeX;
-    const backOffset = 10;
-    const reflectPath = `M ${edgeX} ${-halfD} Q ${ctrlX} 0 ${edgeX} ${halfD}`;
+    const backOffset = 9;
+    const reflectPath = `M ${edgeX.toFixed(2)} ${-halfD} Q ${ctrlX.toFixed(2)} 0 ${edgeX.toFixed(2)} ${halfD}`;
     const bodyPath = [
-      `M ${edgeX} ${-halfD}`,
-      `Q ${ctrlX} 0 ${edgeX} ${halfD}`,
-      `L ${edgeX + backOffset} ${halfD}`,
-      `Q ${ctrlX + backOffset} 0 ${edgeX + backOffset} ${-halfD}`,
+      `M ${edgeX.toFixed(2)} ${-halfD}`,
+      `Q ${ctrlX.toFixed(2)} 0 ${edgeX.toFixed(2)} ${halfD}`,
+      `L ${(edgeX + backOffset).toFixed(2)} ${halfD}`,
+      `Q ${(ctrlX + backOffset).toFixed(2)} 0 ${(edgeX + backOffset).toFixed(2)} ${-halfD}`,
       'Z',
     ].join(' ');
 
@@ -182,7 +193,7 @@ function buildOpticalElement({ elementType, focalMag, diameter, hiddenMystery = 
         d: bodyPath,
         fill: 'url(#mirrorBackHatch)',
         stroke: '#64748b',
-        'stroke-width': 1.4,
+        'stroke-width': 1.3,
       }),
     );
     g.appendChild(
@@ -190,7 +201,7 @@ function buildOpticalElement({ elementType, focalMag, diameter, hiddenMystery = 
         d: reflectPath,
         fill: 'none',
         stroke: '#e0f2fe',
-        'stroke-width': 4,
+        'stroke-width': 3.6,
         'stroke-linecap': 'round',
       }),
     );
@@ -199,7 +210,7 @@ function buildOpticalElement({ elementType, focalMag, diameter, hiddenMystery = 
         d: reflectPath,
         fill: 'none',
         stroke: '#38bdf8',
-        'stroke-width': 1.5,
+        'stroke-width': 1.4,
       }),
     );
   } else if (elementType === ELEMENT_TYPES.PLANE_MIRROR) {
@@ -207,7 +218,7 @@ function buildOpticalElement({ elementType, focalMag, diameter, hiddenMystery = 
       el('rect', {
         x: 0,
         y: -halfD,
-        width: 11,
+        width: 10,
         height: diameter,
         fill: 'url(#mirrorBackHatch)',
         stroke: '#64748b',
@@ -221,18 +232,18 @@ function buildOpticalElement({ elementType, focalMag, diameter, hiddenMystery = 
         x2: 0,
         y2: halfD,
         stroke: '#e0f2fe',
-        'stroke-width': 4,
+        'stroke-width': 3.6,
         'stroke-linecap': 'round',
       }),
     );
     g.appendChild(
       el('line', {
-        x1: -1.2,
+        x1: -1.1,
         y1: -halfD,
-        x2: -1.2,
+        x2: -1.1,
         y2: halfD,
         stroke: '#38bdf8',
-        'stroke-width': 1.5,
+        'stroke-width': 1.4,
       }),
     );
   }
@@ -249,13 +260,12 @@ function buildLensGuides(elementType, diameter) {
   const halfD = diameter / 2;
   const isConvex = elementType === ELEMENT_TYPES.CONVEX_LENS;
   const guideLen = 34;
-  const bendAngle = isConvex ? 18 : -18; // deg toward or away from axis
+  const bendAngle = isConvex ? 18 : -18;
 
   for (const sign of [-1, 1]) {
     const y = sign * (halfD - 4);
     const rot = sign * bendAngle;
     const arm = el('g', { transform: `translate(0 ${y})` });
-    // Incident arm (horizontal)
     arm.appendChild(
       el('line', {
         x1: -guideLen,
@@ -263,11 +273,10 @@ function buildLensGuides(elementType, diameter) {
         x2: 0,
         y2: 0,
         stroke: '#fb923c',
-        'stroke-width': 2.5,
+        'stroke-width': 2.4,
         'stroke-dasharray': '4 3',
       }),
     );
-    // Bent arm
     arm.appendChild(
       el('line', {
         x1: 0,
@@ -275,7 +284,7 @@ function buildLensGuides(elementType, diameter) {
         x2: guideLen,
         y2: 0,
         stroke: '#fb923c',
-        'stroke-width': 2.5,
+        'stroke-width': 2.4,
         transform: `rotate(${-rot})`,
       }),
     );
@@ -286,8 +295,8 @@ function buildLensGuides(elementType, diameter) {
 }
 
 /**
- * Draw one of the 4 allowed objects (arrow, penguin, candle, lamp) from (x, 0) to (x, heightY).
- * For image rendering, scales gracefully and supports virtual translucency + aperture brightness.
+ * Draw one of the 4 objects (arrow, penguin, candle, lamp).
+ * Supports horizontal mirror flip (flipX = true for all mirror images).
  */
 function buildObjectGraphic({
   kind,
@@ -295,7 +304,10 @@ function buildObjectGraphic({
   heightY,
   isImage = false,
   isVirtual = false,
+  flipX = false,
   opacity = 1,
+  showDragAffordance = false,
+  showHeightHandle = false,
 }) {
   const g = el('g', {
     class: isImage ? 'optical-image' : 'optical-object',
@@ -303,7 +315,6 @@ function buildObjectGraphic({
   });
 
   if (Math.abs(heightY) < 1.5) {
-    // Point on principal axis
     g.appendChild(
       el('circle', {
         cx: x,
@@ -317,17 +328,16 @@ function buildObjectGraphic({
     return g;
   }
 
-  // Clamp visual height only for extreme near-focal blowups so SVG stays readable
   const clampedY = clamp(heightY, -145, 145);
   const absH = Math.abs(clampedY);
-  const flipSign = clampedY >= 0 ? 1 : -1; // +1 upright (draws upward into -svgY), -1 inverted (draws downward into +svgY)
+  const flipSign = clampedY >= 0 ? 1 : -1;
 
   if (kind === 'arrow') {
     const strokeCol = isImage ? (isVirtual ? '#7dd3fc' : '#fbbf24') : '#facc15';
     const tipY = -clampedY;
     const headLen = clamp(absH * 0.24, 9, 18);
     const headW = clamp(absH * 0.16, 6, 12);
-    const dir = tipY < 0 ? -1 : 1; // -1 = up in SVG
+    const dir = tipY < 0 ? -1 : 1;
 
     g.appendChild(
       el('line', {
@@ -349,20 +359,8 @@ function buildObjectGraphic({
         'stroke-width': 1.2,
       }),
     );
-    // Base dot on axis
-    g.appendChild(
-      el('circle', {
-        cx: x,
-        cy: 0,
-        r: 3.5,
-        fill: '#e2e8f0',
-      }),
-    );
-    return g;
-  }
-
-  if (kind === 'lamp') {
-    // Light source bulb centered at tip (x, -clampedY) mounted on a sleek vertical stem from axis
+    g.appendChild(el('circle', { cx: x, cy: 0, r: 3.5, fill: '#e2e8f0' }));
+  } else if (kind === 'lamp') {
     const tipY = -clampedY;
     const r = clamp(absH * 0.22, 8, 15);
     g.appendChild(
@@ -385,16 +383,7 @@ function buildObjectGraphic({
         fill: '#64748b',
       }),
     );
-    // Outer glow
-    g.appendChild(
-      el('circle', {
-        cx: x,
-        cy: tipY,
-        r: r * 1.9,
-        fill: 'url(#lampGlow)',
-      }),
-    );
-    // Glass bulb
+    g.appendChild(el('circle', { cx: x, cy: tipY, r: r * 1.9, fill: 'url(#lampGlow)' }));
     g.appendChild(
       el('circle', {
         cx: x,
@@ -405,210 +394,226 @@ function buildObjectGraphic({
         'stroke-width': 2,
       }),
     );
-    // Bright core filament
+    g.appendChild(el('circle', { cx: x, cy: tipY, r: r * 0.42, fill: '#ffffff' }));
+  } else {
+    const scale = absH / 100;
+    const scaleX = flipX ? -scale : scale;
+    const wrap = el('g', {
+      transform: `translate(${x.toFixed(2)} 0) scale(${scaleX.toFixed(3)} ${(scale * flipSign).toFixed(3)})`,
+    });
+
+    if (kind === 'candle') {
+      wrap.appendChild(
+        el('rect', {
+          x: -18,
+          y: -6,
+          width: 36,
+          height: 6,
+          rx: 2,
+          fill: '#94a3b8',
+          stroke: '#334155',
+          'stroke-width': 1.5,
+        }),
+      );
+      wrap.appendChild(
+        el('rect', {
+          x: -12,
+          y: -66,
+          width: 24,
+          height: 60,
+          rx: 3,
+          fill: isVirtual ? '#fda4af' : '#f43f5e',
+          stroke: '#ffe4e6',
+          'stroke-width': 1.5,
+        }),
+      );
+      wrap.appendChild(
+        el('path', {
+          d: 'M -8 -66 L -8 -50 Q -5 -46 -2 -52 L -2 -66 Z',
+          fill: '#fecdd3',
+          opacity: '0.85',
+        }),
+      );
+      wrap.appendChild(
+        el('line', {
+          x1: 0,
+          y1: -66,
+          x2: 0,
+          y2: -74,
+          stroke: '#1e293b',
+          'stroke-width': 2.5,
+        }),
+      );
+      wrap.appendChild(el('circle', { cx: 0, cy: -86, r: 22, fill: 'url(#lampGlow)' }));
+      wrap.appendChild(
+        el('path', {
+          d: 'M 0 -100 C 12 -86 12 -74 0 -72 C -12 -74 -12 -86 0 -100 Z',
+          fill: '#fb923c',
+          stroke: '#fef08a',
+          'stroke-width': 1.2,
+        }),
+      );
+      wrap.appendChild(
+        el('path', {
+          d: 'M 0 -94 C 6 -85 6 -76 0 -75 C -6 -76 -6 -85 0 -94 Z',
+          fill: '#fef08a',
+        }),
+      );
+    } else if (kind === 'penguin') {
+      wrap.appendChild(el('ellipse', { cx: -9, cy: -4, rx: 9, ry: 4, fill: '#f97316' }));
+      wrap.appendChild(el('ellipse', { cx: 10, cy: -4, rx: 10, ry: 4, fill: '#f97316' }));
+      wrap.appendChild(
+        el('ellipse', {
+          cx: 0,
+          cy: -44,
+          rx: 23,
+          ry: 38,
+          fill: '#1e293b',
+          stroke: '#94a3b8',
+          'stroke-width': 1.8,
+        }),
+      );
+      wrap.appendChild(el('ellipse', { cx: 4, cy: -40, rx: 14, ry: 28, fill: '#f8fafc' }));
+      wrap.appendChild(
+        el('path', {
+          d: 'M -16 -58 C -30 -44 -28 -24 -14 -28 C -10 -36 -10 -50 -16 -58 Z',
+          fill: '#334155',
+          stroke: '#94a3b8',
+          'stroke-width': 1.4,
+        }),
+      );
+      wrap.appendChild(
+        el('circle', {
+          cx: 2,
+          cy: -83,
+          r: 17,
+          fill: '#1e293b',
+          stroke: '#94a3b8',
+          'stroke-width': 1.8,
+        }),
+      );
+      wrap.appendChild(el('circle', { cx: 9, cy: -86, r: 4, fill: '#ffffff' }));
+      wrap.appendChild(el('circle', { cx: 10.5, cy: -86, r: 2, fill: '#0f172a' }));
+      wrap.appendChild(
+        el('polygon', {
+          points: '16,-85 30,-80 16,-75',
+          fill: '#fb923c',
+          stroke: '#9a3412',
+          'stroke-width': 1.2,
+        }),
+      );
+      wrap.appendChild(
+        el('path', {
+          d: 'M -13 -68 Q 2 -62 17 -68 L 15 -61 Q 2 -56 -11 -61 Z',
+          fill: '#ef4444',
+        }),
+      );
+    }
+
+    if (isVirtual) {
+      wrap.appendChild(
+        el('rect', {
+          x: -24,
+          y: -102,
+          width: 52,
+          height: 104,
+          rx: 8,
+          fill: 'none',
+          stroke: '#38bdf8',
+          'stroke-width': 1.5,
+          'stroke-dasharray': '5 4',
+          opacity: '0.65',
+        }),
+      );
+    }
+
+    g.appendChild(wrap);
+  }
+
+  // Subtle horizontal drag affordance pill on the axis (touch-friendly cue without needing hover)
+  if (showDragAffordance && !isImage) {
+    const baseY = clampedY >= 0 ? 5.5 : -5.5;
+    g.appendChild(
+      el('rect', {
+        x: x - 14,
+        y: baseY - 3.5,
+        width: 28,
+        height: 7,
+        rx: 3.5,
+        fill: 'rgba(250, 204, 21, 0.22)',
+        stroke: 'rgba(250, 204, 21, 0.72)',
+        'stroke-width': 1.1,
+      }),
+    );
+    g.appendChild(
+      el('path', {
+        d: `M ${x - 8} ${baseY} L ${x - 5} ${baseY - 2} M ${x - 8} ${baseY} L ${x - 5} ${baseY + 2} M ${x + 8} ${baseY} L ${x + 5} ${baseY - 2} M ${x + 8} ${baseY} L ${x + 5} ${baseY + 2}`,
+        stroke: '#fef08a',
+        'stroke-width': 1.1,
+        'stroke-linecap': 'round',
+      }),
+    );
+  }
+
+  // Independent top height drag handle (vertical drag only, prevents hand-shake drift!)
+  if (showHeightHandle && !isImage) {
+    const tipSvgY = -clampedY;
+    const handleY = tipSvgY + (clampedY >= 0 ? -9 : 9);
     g.appendChild(
       el('circle', {
         cx: x,
-        cy: tipY,
-        r: r * 0.42,
-        fill: '#ffffff',
+        cy: handleY,
+        r: 5.5,
+        fill: 'rgba(56, 189, 248, 0.28)',
+        stroke: '#7dd3fc',
+        'stroke-width': 1.6,
       }),
     );
-    return g;
-  }
-
-  // Scalable vector objects anchored at foot (0, 0) with normalized height 100 upward (y: 0 to -100)
-  const scale = absH / 100;
-  const wrap = el('g', {
-    transform: `translate(${x.toFixed(2)} 0) scale(${scale.toFixed(3)} ${(scale * flipSign).toFixed(3)})`,
-  });
-
-  if (kind === 'candle') {
-    // Candle base holder
-    wrap.appendChild(
-      el('rect', {
-        x: -18,
-        y: -6,
-        width: 36,
-        height: 6,
-        rx: 2,
-        fill: '#94a3b8',
-        stroke: '#334155',
-        'stroke-width': 1.5,
-      }),
-    );
-    // Wax body
-    wrap.appendChild(
-      el('rect', {
-        x: -12,
-        y: -66,
-        width: 24,
-        height: 60,
-        rx: 3,
-        fill: isVirtual ? '#fda4af' : '#f43f5e',
-        stroke: '#ffe4e6',
-        'stroke-width': 1.5,
-      }),
-    );
-    // Wax drip highlight
-    wrap.appendChild(
+    g.appendChild(
       el('path', {
-        d: 'M -8 -66 L -8 -50 Q -5 -46 -2 -52 L -2 -66 Z',
-        fill: '#fecdd3',
-        opacity: '0.85',
-      }),
-    );
-    // Wick
-    wrap.appendChild(
-      el('line', {
-        x1: 0,
-        y1: -66,
-        x2: 0,
-        y2: -74,
-        stroke: '#1e293b',
-        'stroke-width': 2.5,
-      }),
-    );
-    // Flame aura
-    wrap.appendChild(
-      el('circle', {
-        cx: 0,
-        cy: -86,
-        r: 22,
-        fill: 'url(#lampGlow)',
-      }),
-    );
-    // Outer orange flame reaching exact tip (0, -100)
-    wrap.appendChild(
-      el('path', {
-        d: 'M 0 -100 C 12 -86 12 -74 0 -72 C -12 -74 -12 -86 0 -100 Z',
-        fill: '#fb923c',
-        stroke: '#fef08a',
-        'stroke-width': 1.2,
-      }),
-    );
-    // Inner bright yellow flame
-    wrap.appendChild(
-      el('path', {
-        d: 'M 0 -94 C 6 -85 6 -76 0 -75 C -6 -76 -6 -85 0 -94 Z',
-        fill: '#fef08a',
-      }),
-    );
-  } else if (kind === 'penguin') {
-    // Feet
-    wrap.appendChild(
-      el('ellipse', { cx: -9, cy: -4, rx: 9, ry: 4, fill: '#f97316' }),
-    );
-    wrap.appendChild(
-      el('ellipse', { cx: 10, cy: -4, rx: 10, ry: 4, fill: '#f97316' }),
-    );
-    // Dark body
-    wrap.appendChild(
-      el('ellipse', {
-        cx: 0,
-        cy: -44,
-        rx: 23,
-        ry: 38,
-        fill: '#1e293b',
-        stroke: '#94a3b8',
-        'stroke-width': 1.8,
-      }),
-    );
-    // White belly (shifted slightly right to show facing direction clearly)
-    wrap.appendChild(
-      el('ellipse', {
-        cx: 4,
-        cy: -40,
-        rx: 14,
-        ry: 28,
-        fill: '#f8fafc',
-      }),
-    );
-    // Wing / flipper on left-back
-    wrap.appendChild(
-      el('path', {
-        d: 'M -16 -58 C -30 -44 -28 -24 -14 -28 C -10 -36 -10 -50 -16 -58 Z',
-        fill: '#334155',
-        stroke: '#94a3b8',
-        'stroke-width': 1.4,
-      }),
-    );
-    // Head reaching exact tip (0, -100)
-    wrap.appendChild(
-      el('circle', {
-        cx: 2,
-        cy: -83,
-        r: 17,
-        fill: '#1e293b',
-        stroke: '#94a3b8',
-        'stroke-width': 1.8,
-      }),
-    );
-    // Eye
-    wrap.appendChild(el('circle', { cx: 9, cy: -86, r: 4, fill: '#ffffff' }));
-    wrap.appendChild(el('circle', { cx: 10.5, cy: -86, r: 2, fill: '#0f172a' }));
-    // Orange beak pointing right
-    wrap.appendChild(
-      el('polygon', {
-        points: '16,-85 30,-80 16,-75',
-        fill: '#fb923c',
-        stroke: '#9a3412',
-        'stroke-width': 1.2,
-      }),
-    );
-    // Red scarf for extra charm & clear orientation
-    wrap.appendChild(
-      el('path', {
-        d: 'M -13 -68 Q 2 -62 17 -68 L 15 -61 Q 2 -56 -11 -61 Z',
-        fill: '#ef4444',
-      }),
-    );
-  }
-
-  if (isVirtual) {
-    // Subtle virtual dashed outline halo
-    wrap.appendChild(
-      el('rect', {
-        x: -24,
-        y: -102,
-        width: 52,
-        height: 104,
-        rx: 8,
+        d: `M ${x} ${handleY - 3} L ${x} ${handleY + 3} M ${x - 2} ${handleY - 1.5} L ${x} ${handleY - 3.5} L ${x + 2} ${handleY - 1.5} M ${x - 2} ${handleY + 1.5} L ${x} ${handleY + 3.5} L ${x + 2} ${handleY + 1.5}`,
         fill: 'none',
-        stroke: '#38bdf8',
-        'stroke-width': 1.5,
-        'stroke-dasharray': '5 4',
-        opacity: '0.65',
+        stroke: '#e0f2fe',
+        'stroke-width': 1.1,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
       }),
     );
   }
 
-  g.appendChild(wrap);
   return g;
 }
 
 /**
- * Render draggable projection screen + glowing spot for Lens + Lamp mode.
+ * Render draggable projection screen + 2D circular spot preview (unclipped inside stage top).
  */
-function buildProjectionScreen({ screenX, screenSpot, showLabels }) {
+function buildProjectionScreen({ screenX, screenSpot, showLabels, showSpot = true }) {
   const g = el('g', { class: 'projection-screen' });
-  const halfH = 92;
+  const halfH = SCREEN_HALF_HEIGHT_CM;
 
-  // Stand base
+  // Stand base with subtle horizontal drag affordance
   g.appendChild(
     el('rect', {
-      x: screenX - 16,
+      x: screenX - 18,
       y: halfH,
-      width: 32,
-      height: 10,
-      rx: 3,
-      fill: '#475569',
-      stroke: '#94a3b8',
+      width: 36,
+      height: 11,
+      rx: 3.5,
+      fill: '#334155',
+      stroke: '#fbbf24',
       'stroke-width': 1.2,
     }),
   );
+  g.appendChild(
+    el('path', {
+      d: `M ${screenX - 9} ${halfH + 5.5} L ${screenX - 5} ${halfH + 3.2} M ${screenX - 9} ${halfH + 5.5} L ${screenX - 5} ${halfH + 7.8} M ${screenX + 9} ${halfH + 5.5} L ${screenX + 5} ${halfH + 3.2} M ${screenX + 9} ${halfH + 5.5} L ${screenX + 5} ${halfH + 7.8}`,
+      stroke: '#fde68a',
+      'stroke-width': 1.2,
+      'stroke-linecap': 'round',
+    }),
+  );
 
-  // Screen surface (3D isometric-like angled dark panel)
+  // Screen panel
   const panelW = 14;
   g.appendChild(
     el('rect', {
@@ -618,14 +623,14 @@ function buildProjectionScreen({ screenX, screenSpot, showLabels }) {
       height: halfH * 2,
       rx: 3,
       fill: '#1e293b',
-      stroke: screenSpot?.isFocused ? '#4ade80' : '#94a3b8',
-      'stroke-width': screenSpot?.isFocused ? 2.6 : 2,
+      stroke: showSpot && screenSpot?.isFocused ? '#4ade80' : '#94a3b8',
+      'stroke-width': showSpot && screenSpot?.isFocused ? 2.5 : 2,
     }),
   );
 
-  // Illuminated projection spot on screen
-  if (screenSpot) {
-    const clampedSpotY = clamp(-screenSpot.spotY, -halfH + 8, halfH - 8);
+  // Illuminated spot on screen edge
+  if (showSpot && screenSpot) {
+    const clampedSpotY = clamp(-screenSpot.spotY, -halfH + 6, halfH - 6);
     const ry = clamp(screenSpot.spotRadius, 4, halfH - 6);
     const rx = clamp(panelW * 0.42, 4, 6);
     g.appendChild(
@@ -639,20 +644,13 @@ function buildProjectionScreen({ screenX, screenSpot, showLabels }) {
       }),
     );
     if (screenSpot.isFocused) {
-      g.appendChild(
-        el('circle', {
-          cx: screenX,
-          cy: clampedSpotY,
-          r: 4.5,
-          fill: '#ffffff',
-        }),
-      );
+      g.appendChild(el('circle', { cx: screenX, cy: clampedSpotY, r: 4.2, fill: '#ffffff' }));
     }
   }
 
-  // Mini circular "screen face view" inset floating right above the screen so students see the 2D circle of confusion!
-  const previewR = 24;
-  const previewY = -halfH - 32;
+  // 2D circular screen face preview cleanly placed well below top stage boundary (-165)
+  const previewR = 22;
+  const previewY = -halfH - 30; // -104, top = -126 (39 cm breathing room from -165!)
   const insetG = el('g', { transform: `translate(${screenX.toFixed(1)} ${previewY})` });
   insetG.appendChild(
     el('circle', {
@@ -660,32 +658,45 @@ function buildProjectionScreen({ screenX, screenSpot, showLabels }) {
       cy: 0,
       r: previewR,
       fill: '#0b1120',
-      stroke: screenSpot?.isFocused ? '#4ade80' : '#64748b',
+      stroke: showSpot && screenSpot?.isFocused ? '#4ade80' : '#64748b',
       'stroke-width': 2,
     }),
   );
-  if (screenSpot) {
-    const spotR = clamp((screenSpot.spotRadius / 65) * previewR, 2.8, previewR - 2);
+  // Subtle crosshair inside 2D preview so vertical shift is clearly visible
+  insetG.appendChild(
+    el('line', {
+      x1: -previewR + 3,
+      y1: 0,
+      x2: previewR - 3,
+      y2: 0,
+      stroke: 'rgba(148, 163, 184, 0.3)',
+      'stroke-width': 0.8,
+      'stroke-dasharray': '2 2',
+    }),
+  );
+  if (showSpot && screenSpot) {
+    const spotR = clamp((screenSpot.spotRadius / 62) * previewR, 3, previewR - 2);
+    const offsetY = clamp((-screenSpot.spotY / halfH) * (previewR * 0.6), -(previewR - 4), previewR - 4);
     insetG.appendChild(
       el('circle', {
         cx: 0,
-        cy: 0,
-        r: spotR,
-        fill: screenSpot.isFocused ? '#fef9c3' : '#fde047',
-        opacity: clamp(screenSpot.intensity, 0.14, 1).toFixed(2),
+        cy: offsetY.toFixed(1),
+        r: spotR.toFixed(1),
+        fill: screenSpot.isFocused ? '#fef9c3' : 'url(#screenSpotGrad)',
+        opacity: clamp(screenSpot.intensity, 0.18, 1).toFixed(2),
       }),
     );
   }
   g.appendChild(insetG);
 
   if (showLabels) {
-    const labelText = screenSpot?.isFocused ? '紙屏（已聚焦）' : '紙屏';
+    const labelText = showSpot && screenSpot?.isFocused ? '紙屏（已聚焦）' : '紙屏';
     g.appendChild(
       textNode(labelText, {
-        x: clamp(screenX, -270, 270),
-        y: halfH + 24,
+        x: clamp(screenX, -265, 265),
+        y: halfH + 27,
         'text-anchor': 'middle',
-        fill: screenSpot?.isFocused ? '#86efac' : '#cbd5e1',
+        fill: showSpot && screenSpot?.isFocused ? '#86efac' : '#cbd5e1',
         'font-size': 12,
         'font-weight': 700,
         class: 'svg-label',
@@ -706,7 +717,7 @@ function buildRuler({ orientation, x, y }) {
   });
 
   if (orientation === 'horizontal') {
-    const length = 300; // 300 cm
+    const length = 300;
     const height = 26;
     g.appendChild(
       el('rect', {
@@ -755,7 +766,7 @@ function buildRuler({ orientation, x, y }) {
       }),
     );
   } else {
-    const length = 220; // -110 to +110 cm
+    const length = 220;
     const width = 28;
     const half = length / 2;
     g.appendChild(
@@ -801,12 +812,72 @@ function buildRuler({ orientation, x, y }) {
 }
 
 /**
+ * Render plane mirror perpendicular symmetry guide (object tip <-> image tip with right angle & equal ticks).
+ */
+function buildPlaneMirrorSymmetryGuide(objectX, objectY, imageX, imageY) {
+  if (Math.abs(objectY) < 4) return null;
+  const g = el('g', { class: 'plane-symmetry-guide' });
+  const sy = -objectY;
+  const rightAngleSize = 7;
+  const signY = sy < 0 ? 1 : -1;
+
+  // Dashed perpendicular connector across mirror plane
+  g.appendChild(
+    el('line', {
+      x1: objectX,
+      y1: sy,
+      x2: imageX,
+      y2: sy,
+      stroke: 'rgba(186, 230, 253, 0.55)',
+      'stroke-width': 1.3,
+      'stroke-dasharray': '4 4',
+    }),
+  );
+
+  // Right-angle square marker at mirror (0, sy)
+  g.appendChild(
+    el('path', {
+      d: `M ${-rightAngleSize} ${sy} L ${-rightAngleSize} ${sy + signY * rightAngleSize} L 0 ${sy + signY * rightAngleSize}`,
+      fill: 'none',
+      stroke: '#7dd3fc',
+      'stroke-width': 1.4,
+    }),
+  );
+
+  // Equal-distance double tick marks on both object side & virtual side
+  const midL = objectX / 2;
+  const midR = imageX / 2;
+  for (const mx of [midL, midR]) {
+    g.appendChild(
+      el('line', {
+        x1: mx - 2.2,
+        y1: sy - 4.5,
+        x2: mx - 2.2,
+        y2: sy + 4.5,
+        stroke: '#bae6fd',
+        'stroke-width': 1.3,
+      }),
+    );
+    g.appendChild(
+      el('line', {
+        x1: mx + 2.2,
+        y1: sy - 4.5,
+        x2: mx + 2.2,
+        y2: sy + 4.5,
+        stroke: '#bae6fd',
+        'stroke-width': 1.3,
+      }),
+    );
+  }
+  return g;
+}
+
+/**
  * Render the entire optical bench SVG scene from pure computed data.
  */
 export function renderOpticsSvg(svgEl, scene) {
   svgEl.innerHTML = '';
 
-  // Defs for glass gradients, mirror hatching, and glows
   const defs = el('defs', {}, [
     el('linearGradient', { id: 'lensGlassGrad', x1: '0%', y1: '0%', x2: '100%', y2: '100%' }, [
       el('stop', { offset: '0%', 'stop-color': '#bae6fd', 'stop-opacity': '0.52' }),
@@ -821,6 +892,11 @@ export function renderOpticsSvg(svgEl, scene) {
       el('stop', { offset: '0%', 'stop-color': '#fef08a', 'stop-opacity': '0.9' }),
       el('stop', { offset: '55%', 'stop-color': '#f59e0b', 'stop-opacity': '0.35' }),
       el('stop', { offset: '100%', 'stop-color': '#f59e0b', 'stop-opacity': '0' }),
+    ]),
+    el('radialGradient', { id: 'screenSpotGrad', cx: '50%', cy: '50%', r: '50%' }, [
+      el('stop', { offset: '0%', 'stop-color': '#fef9c3', 'stop-opacity': '1' }),
+      el('stop', { offset: '60%', 'stop-color': '#fde047', 'stop-opacity': '0.68' }),
+      el('stop', { offset: '100%', 'stop-color': '#f59e0b', 'stop-opacity': '0.08' }),
     ]),
     el(
       'pattern',
@@ -839,7 +915,7 @@ export function renderOpticsSvg(svgEl, scene) {
   ]);
   svgEl.appendChild(defs);
 
-  // Subtle background reference grid (every 40 cm)
+  // Subtle background reference grid
   const gridG = el('g', { class: 'bench-grid', opacity: '0.22' });
   for (let gx = -280; gx <= 280; gx += 40) {
     gridG.appendChild(
@@ -880,6 +956,46 @@ export function renderOpticsSvg(svgEl, scene) {
     }),
   );
 
+  // Ideal principal-plane vertical dashed extension when any principal ray exceeds physical diameter D
+  const allActiveRays = [
+    ...(scene.showRays && scene.rays ? scene.rays : []),
+    ...(scene.showRays && scene.secondPointEnabled && scene.secondRays ? scene.secondRays : []),
+  ];
+  const outsideRays = allActiveRays.filter((r) => r.outsideAperture);
+  if (outsideRays.length > 0 && !scene.hideElement) {
+    const halfD = scene.diameter / 2;
+    const maxTop = Math.max(0, ...outsideRays.map((r) => (r.yHit > halfD ? r.yHit : 0)));
+    const maxBot = Math.max(0, ...outsideRays.map((r) => (r.yHit < -halfD ? -r.yHit : 0)));
+    const extG = el('g', { class: 'principal-plane-extension' });
+    if (maxTop > halfD) {
+      extG.appendChild(
+        el('line', {
+          x1: 0,
+          y1: -halfD,
+          x2: 0,
+          y2: -clamp(maxTop + 10, halfD + 12, 158),
+          stroke: 'rgba(148, 163, 184, 0.65)',
+          'stroke-width': 1.5,
+          'stroke-dasharray': '4 4',
+        }),
+      );
+    }
+    if (maxBot > halfD) {
+      extG.appendChild(
+        el('line', {
+          x1: 0,
+          y1: halfD,
+          x2: 0,
+          y2: clamp(maxBot + 10, halfD + 12, 158),
+          stroke: 'rgba(148, 163, 184, 0.65)',
+          'stroke-width': 1.5,
+          'stroke-dasharray': '4 4',
+        }),
+      );
+    }
+    svgEl.appendChild(extG);
+  }
+
   // Optical element (or mystery box in Reverse quiz)
   svgEl.appendChild(
     buildOpticalElement({
@@ -896,19 +1012,35 @@ export function renderOpticsSvg(svgEl, scene) {
     if (guides) svgEl.appendChild(guides);
   }
 
-  // F & 2F Markers
+  // Single-side (spherical mirrors) or Dual-side (lenses) F & 2F Markers
   if (!scene.hideElement && Number.isFinite(scene.focalMag)) {
     const f = scene.focalMag;
+    const fSides = getFocalSides(scene.elementType);
     const markerG = el('g', { class: 'focal-markers' });
-    const fSides = [-1, 1];
+    const isConvexMirror = scene.elementType === ELEMENT_TYPES.CONVEX_MIRROR;
+
     if (scene.showF) {
       for (const s of fSides) {
         const fx = s * f;
         if (Math.abs(fx) <= 305) {
+          if (scene.draggableFocus) {
+            // Subtle dashed touch-affordance ring around draggable F marker
+            markerG.appendChild(
+              el('circle', {
+                cx: fx,
+                cy: 0,
+                r: 11,
+                fill: 'rgba(245, 158, 11, 0.1)',
+                stroke: 'rgba(252, 211, 77, 0.58)',
+                'stroke-width': 1.2,
+                'stroke-dasharray': '3 2.5',
+              }),
+            );
+          }
           markerG.appendChild(
             el('path', {
               d: `M ${fx - 5} -5 L ${fx + 5} 5 M ${fx + 5} -5 L ${fx - 5} 5`,
-              stroke: '#f59e0b',
+              stroke: isConvexMirror ? '#38bdf8' : '#f59e0b',
               'stroke-width': 2.6,
               'stroke-linecap': 'round',
             }),
@@ -917,9 +1049,9 @@ export function renderOpticsSvg(svgEl, scene) {
             markerG.appendChild(
               textNode('F', {
                 x: fx,
-                y: 22,
+                y: 23,
                 'text-anchor': 'middle',
-                fill: '#fcd34d',
+                fill: isConvexMirror ? '#7dd3fc' : '#fcd34d',
                 'font-size': 13,
                 'font-weight': 800,
                 class: 'svg-label',
@@ -947,7 +1079,7 @@ export function renderOpticsSvg(svgEl, scene) {
             markerG.appendChild(
               textNode('2F', {
                 x: x2f,
-                y: 22,
+                y: 23,
                 'text-anchor': 'middle',
                 fill: '#7dd3fc',
                 'font-size': 12.5,
@@ -962,22 +1094,52 @@ export function renderOpticsSvg(svgEl, scene) {
     svgEl.appendChild(markerG);
   }
 
-  // Primary Rays
-  const drawRayList = (rays, solidColor, virtualColor, arrowOpacity = 1) => {
+  // Plane mirror symmetry guide (perpendicular equal-distance dashed line + right angle)
+  if (
+    scene.elementType === ELEMENT_TYPES.PLANE_MIRROR &&
+    !scene.hideElement &&
+    scene.showImage &&
+    scene.showVirtualImage &&
+    scene.imageResult?.status === 'ok'
+  ) {
+    const symGuide = buildPlaneMirrorSymmetryGuide(
+      scene.objectX,
+      scene.objectY,
+      scene.imageResult.imageX,
+      scene.imageResult.imageY,
+    );
+    if (symGuide) svgEl.appendChild(symGuide);
+  }
+
+  // Ray Renderer (supports 3-color Principal Rays, ideal principal-plane transparency, & plane mirror non-colliding arrows)
+  const drawRayList = (rays, isPrincipalMode, fallbackSolid, fallbackVirtual, arrowOpacity = 1) => {
     const rg = el('g', { class: 'ray-layer' });
     const arrowG = el('g', { class: 'ray-arrows', opacity: arrowOpacity });
+    const isPlane = scene.elementType === ELEMENT_TYPES.PLANE_MIRROR;
+
     for (const r of rays) {
+      const palette =
+        isPrincipalMode && PRINCIPAL_RAY_COLORS[r.kind]
+          ? PRINCIPAL_RAY_COLORS[r.kind]
+          : { solid: fallbackSolid, virtual: fallbackVirtual };
+
       const [p0, p1] = r.incident;
       const [q0, q1] = r.outgoing;
+      const isOut = Boolean(r.outsideAperture);
+      const baseWidth = rays.length > 5 ? 1.4 : isOut ? 1.55 : 2.25;
+      const lineOpacity = rays.length > 5 ? 0.68 : isOut ? 0.44 : 0.95;
+      const dash = isOut ? '5 4' : null;
+
       rg.appendChild(
         el('line', {
           x1: p0.x,
           y1: -p0.y,
           x2: p1.x,
           y2: -p1.y,
-          stroke: solidColor,
-          'stroke-width': rays.length > 5 ? 1.4 : 2.2,
-          opacity: rays.length > 5 ? '0.68' : '0.95',
+          stroke: palette.solid,
+          'stroke-width': baseWidth,
+          'stroke-dasharray': dash,
+          opacity: lineOpacity.toFixed(2),
         }),
       );
       rg.appendChild(
@@ -986,11 +1148,13 @@ export function renderOpticsSvg(svgEl, scene) {
           y1: -q0.y,
           x2: q1.x,
           y2: -q1.y,
-          stroke: solidColor,
-          'stroke-width': rays.length > 5 ? 1.4 : 2.2,
-          opacity: rays.length > 5 ? '0.68' : '0.95',
+          stroke: palette.solid,
+          'stroke-width': baseWidth,
+          'stroke-dasharray': dash,
+          opacity: lineOpacity.toFixed(2),
         }),
       );
+
       if (r.virtualExt && scene.showVirtualImage) {
         const [v0, v1] = r.virtualExt;
         rg.appendChild(
@@ -999,30 +1163,41 @@ export function renderOpticsSvg(svgEl, scene) {
             y1: -v0.y,
             x2: v1.x,
             y2: -v1.y,
-            stroke: virtualColor,
-            'stroke-width': rays.length > 5 ? 1.15 : 1.85,
+            stroke: palette.virtual,
+            'stroke-width': rays.length > 5 ? 1.15 : 1.75,
             'stroke-dasharray': '5 4',
-            opacity: '0.82',
+            opacity: isOut ? '0.45' : '0.82',
           }),
         );
       }
+
       // Collinear direction arrows on top of rays
-      if (rays.length <= 5 || r.kind === 'many') {
-        const a1 = buildRayArrow(p0, p1, 0.52, solidColor, rays.length > 5 ? 4.2 : 5.4);
-        const a2 = buildRayArrow(q0, q1, 0.28, solidColor, rays.length > 5 ? 4.2 : 5.4);
-        if (a1) arrowG.appendChild(a1);
-        if (a2) arrowG.appendChild(a2);
+      const arrowSize = rays.length > 5 ? 4.1 : 5.3;
+      const aOpacity = isOut ? 0.55 : 1;
+      const isPlaneNormal = isPlane && r.kind === 'parallel';
+
+      const tInc = isPlaneNormal ? 0.42 : 0.52;
+      let tOut = r.blockedByScreen ? 0.52 : 0.28;
+      if (isPlaneNormal) {
+        // Place reflected left-pointing arrow cleanly LEFT of the object so it never collides with incident arrow
+        const outLen = Math.hypot(q1.x - q0.x, q1.y - q0.y);
+        tOut = outLen > 1 ? clamp((Math.abs(p0.x) + 42) / outLen, 0.2, 0.85) : 0.72;
       }
+
+      const a1 = buildRayArrow(p0, p1, tInc, palette.solid, arrowSize, aOpacity);
+      const a2 = buildRayArrow(q0, q1, tOut, palette.solid, arrowSize, aOpacity);
+      if (a1) arrowG.appendChild(a1);
+      if (a2) arrowG.appendChild(a2);
     }
     svgEl.appendChild(rg);
     svgEl.appendChild(arrowG);
   };
 
   if (scene.showRays && scene.rays && scene.rays.length > 0) {
-    drawRayList(scene.rays, '#fde047', '#38bdf8', 1);
+    drawRayList(scene.rays, scene.rayMode === 'principal', '#fde047', '#38bdf8', 1);
   }
   if (scene.showRays && scene.secondPointEnabled && scene.secondRays && scene.secondRays.length > 0) {
-    drawRayList(scene.secondRays, '#4ade80', '#86efac', 0.9);
+    drawRayList(scene.secondRays, false, '#22d3ee', '#a5f3fc', 0.9);
   }
 
   // Primary Object
@@ -1033,19 +1208,33 @@ export function renderOpticsSvg(svgEl, scene) {
       heightY: scene.objectY,
       isImage: false,
       isVirtual: false,
+      flipX: false,
       opacity: 1,
+      showDragAffordance: Boolean(scene.draggableObject),
+      showHeightHandle: Boolean(scene.draggableHeight),
     }),
   );
 
-  // Second Point (draggable green source dot + its image dot)
+  // Second Point (draggable cyan-emerald dot + its image dot)
   if (scene.secondPointEnabled) {
     svgEl.appendChild(
       el('circle', {
         cx: scene.secondPointX,
         cy: -scene.secondPointY,
-        r: 6.5,
-        fill: '#22c55e',
-        stroke: '#ecfdf5',
+        r: 10.5,
+        fill: 'rgba(34, 211, 238, 0.14)',
+        stroke: 'rgba(103, 232, 249, 0.65)',
+        'stroke-width': 1.2,
+        'stroke-dasharray': '3 2.5',
+      }),
+    );
+    svgEl.appendChild(
+      el('circle', {
+        cx: scene.secondPointX,
+        cy: -scene.secondPointY,
+        r: 6,
+        fill: '#06b6d4',
+        stroke: '#ecfeff',
         'stroke-width': 2,
       }),
     );
@@ -1061,8 +1250,8 @@ export function renderOpticsSvg(svgEl, scene) {
           cx: scene.secondImageResult.imageX,
           cy: clamp(-scene.secondImageResult.imageY, -150, 150),
           r: 5.5,
-          fill: scene.secondImageResult.imageType === 'real' ? '#4ade80' : '#86efac',
-          stroke: '#052e16',
+          fill: scene.secondImageResult.imageType === 'real' ? '#22d3ee' : '#a5f3fc',
+          stroke: '#083344',
           'stroke-width': 1.5,
           opacity: scene.secondImageResult.imageType === 'real' ? '0.95' : '0.6',
         }),
@@ -1070,7 +1259,8 @@ export function renderOpticsSvg(svgEl, scene) {
     }
   }
 
-  // Resulting Image (for non-lamp objects, or also subtle focus marker for lamp)
+  // Resulting Image (with horizontal mirror flip for ALL mirrors!)
+  const flipMirrorImage = !isLensElement(scene.elementType);
   if (scene.showImage && scene.imageResult && scene.imageResult.status === 'ok') {
     const img = scene.imageResult;
     const shouldRenderImg = img.imageType === 'real' || scene.showVirtualImage;
@@ -1078,7 +1268,6 @@ export function renderOpticsSvg(svgEl, scene) {
 
     if (shouldRenderImg && withinRenderSpan) {
       if (scene.objectKind === 'lamp') {
-        // Show focused real/virtual filament point
         svgEl.appendChild(
           el('circle', {
             cx: img.imageX,
@@ -1100,12 +1289,12 @@ export function renderOpticsSvg(svgEl, scene) {
             heightY: img.imageY,
             isImage: true,
             isVirtual: img.imageType === 'virtual',
+            flipX: flipMirrorImage,
             opacity: imgOpacity,
           }),
         );
       }
     } else if (shouldRenderImg && !withinRenderSpan && scene.showLabels) {
-      // Off-screen directional indicator badge when image is far away (e.g., near F)
       const edgeX = img.imageX > 0 ? 286 : -286;
       const arrowSym = img.imageX > 0 ? '→' : '←';
       svgEl.appendChild(
@@ -1132,15 +1321,15 @@ export function renderOpticsSvg(svgEl, scene) {
         screenX: scene.screenX,
         screenSpot: scene.screenSpot,
         showLabels: scene.showLabels,
+        showSpot: scene.showImage,
       }),
     );
   }
 
-  // Labels layer (with paint-order stroke & clamped positioning)
+  // Labels layer
   if (scene.showLabels) {
     const labelG = el('g', { class: 'labels-layer' });
 
-    // Optical element name at top center
     const elemTitle = scene.hideElement
       ? '待測光學元件'
       : ELEMENT_META[scene.elementType]?.name || '';
@@ -1156,8 +1345,7 @@ export function renderOpticsSvg(svgEl, scene) {
       }),
     );
 
-    // Object label
-    const objLabelY = scene.objectY >= 0 ? 22 : -14;
+    const objLabelY = scene.objectY >= 0 ? 23 : -15;
     labelG.appendChild(
       textNode(scene.objectKind === 'lamp' ? '光源' : '物體', {
         x: clamp(scene.objectX, -290, 290),
@@ -1170,7 +1358,6 @@ export function renderOpticsSvg(svgEl, scene) {
       }),
     );
 
-    // Image label
     if (
       scene.showImage &&
       scene.imageResult &&
@@ -1181,12 +1368,15 @@ export function renderOpticsSvg(svgEl, scene) {
       const img = scene.imageResult;
       const imgTag = img.imageType === 'real' ? '實像' : '虛像';
       const imgLabelY = img.imageY >= 0 ? 38 : -16;
-      // Avoid overlapping object label when p ≈ 2F in concave mirror
       const nearObj = Math.abs(img.imageX - scene.objectX) < 34;
       labelG.appendChild(
         textNode(imgTag, {
           x: clamp(img.imageX, -290, 290),
-          y: nearObj ? (img.imageY < 0 ? clamp(-img.imageY + 18, 22, 152) : -clamp(img.imageY + 12, 22, 145)) : imgLabelY,
+          y: nearObj
+            ? img.imageY < 0
+              ? clamp(-img.imageY + 18, 22, 152)
+              : -clamp(img.imageY + 12, 22, 145)
+            : imgLabelY,
           'text-anchor': 'middle',
           fill: img.imageType === 'real' ? '#fde047' : '#7dd3fc',
           'font-size': 12.5,
@@ -1208,12 +1398,11 @@ export function renderOpticsSvg(svgEl, scene) {
       );
     }
 
-    // Snap badge while dragging near F / 2F
     if (scene.snappedLabel) {
       labelG.appendChild(
         textNode(`已吸附至 ${scene.snappedLabel}`, {
           x: clamp(scene.objectX, -260, 260),
-          y: -clamp(Math.abs(scene.objectY) + 22, 42, 142),
+          y: -clamp(Math.abs(scene.objectY) + 28, 46, 146),
           'text-anchor': 'middle',
           fill: '#4ade80',
           'font-size': 12,
@@ -1224,6 +1413,34 @@ export function renderOpticsSvg(svgEl, scene) {
     }
 
     svgEl.appendChild(labelG);
+  }
+
+  // POE Classroom Questioning overlay badge when answers/rays are intentionally hidden
+  if (scene.poeHidden) {
+    const poeG = el('g', { class: 'poe-stage-badge' });
+    poeG.appendChild(
+      el('rect', {
+        x: 112,
+        y: -152,
+        width: 194,
+        height: 28,
+        rx: 14,
+        fill: 'rgba(251, 191, 36, 0.16)',
+        stroke: 'rgba(251, 191, 36, 0.65)',
+        'stroke-width': 1.3,
+      }),
+    );
+    poeG.appendChild(
+      textNode('課堂提問中：光路與成像已隱藏', {
+        x: 209,
+        y: -134,
+        'text-anchor': 'middle',
+        fill: '#fde68a',
+        'font-size': 11.5,
+        'font-weight': 700,
+      }),
+    );
+    svgEl.appendChild(poeG);
   }
 
   // Draggable Rulers on top

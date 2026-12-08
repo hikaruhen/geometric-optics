@@ -1,6 +1,9 @@
 /**
  * Exploration view (Lens & Mirror tabs):
- * Binds pure physics outputs to the SVG bench, HTML hit layer, info strip, and control deck.
+ * - POE classroom questioning mode (keeps object card; hides rays, image & image cards)
+ * - Split dragging: body = horizontal only, top handle = vertical height only
+ * - Dual-side F dragging (lenses) & single-side F dragging (curved mirrors)
+ * - 3-color principal ray legend, mirror-specific parameter toggle labels, convex mirror far/mid/near presets
  */
 
 import {
@@ -11,6 +14,7 @@ import {
   computeImage,
   computeOpticalParams,
   computeScreenSpot,
+  getFocalSides,
   getPresetObjectX,
   isLensElement,
   traceRays,
@@ -42,12 +46,54 @@ const MIRROR_OBJECTS = [
   { kind: 'penguin', label: '企鵝' },
 ];
 
+const STANDARD_PRESETS = [
+  { code: 'gt2f', label: '> 2F' },
+  { code: 'eq2f', label: '= 2F' },
+  { code: 'between', label: 'F ~ 2F' },
+  { code: 'eqf', label: '= F' },
+  { code: 'ltf', label: '< F' },
+];
+
+const CONVEX_MIRROR_PRESETS = [
+  { code: 'far', label: '遠距' },
+  { code: 'mid', label: '中距' },
+  { code: 'near', label: '近距' },
+];
+
+export function renderRayLegend(legendEl, elementType, visible) {
+  if (!visible) {
+    legendEl.hidden = true;
+    return;
+  }
+  legendEl.hidden = false;
+  if (elementType === ELEMENT_TYPES.PLANE_MIRROR) {
+    legendEl.innerHTML = `
+      <div class="ray-legend-item"><span class="ray-swatch" style="background:#fde047"></span>垂直入射→原路反射</div>
+      <div class="ray-legend-item"><span class="ray-swatch" style="background:#4ade80"></span>射向頂點→對稱反射</div>
+    `;
+  } else if (isLensElement(elementType)) {
+    legendEl.innerHTML = `
+      <div class="ray-legend-item"><span class="ray-swatch" style="background:#fde047"></span>平行主軸→過焦點 F</div>
+      <div class="ray-legend-item"><span class="ray-swatch" style="background:#4ade80"></span>過透鏡鏡心→直線前進</div>
+      <div class="ray-legend-item"><span class="ray-swatch" style="background:#fb923c"></span>過焦點 F→平行主軸</div>
+    `;
+  } else {
+    legendEl.innerHTML = `
+      <div class="ray-legend-item"><span class="ray-swatch" style="background:#fde047"></span>平行主軸→過焦點 F</div>
+      <div class="ray-legend-item"><span class="ray-swatch" style="background:#4ade80"></span>射向頂點→對稱反射</div>
+      <div class="ray-legend-item"><span class="ray-swatch" style="background:#fb923c"></span>過焦點 F→平行主軸</div>
+    `;
+  }
+}
+
 export function createSimView(store) {
   const svgEl = document.getElementById('sim-svg');
+  const rayLegendEl = document.getElementById('sim-ray-legend');
   const hitOverlayEl = document.getElementById('sim-hit-layer');
   const hitLayer = createHitLayer(svgEl, hitOverlayEl);
 
-  const infoStripEl = document.querySelector('.info-strip');
+  const cardImgPosEl = document.getElementById('card-img-pos');
+  const cardImgPropEl = document.getElementById('card-img-prop');
   const infoObjPosEl = document.getElementById('info-obj-pos');
   const infoObjNumEl = document.getElementById('info-obj-num');
   const infoImgPosEl = document.getElementById('info-img-pos');
@@ -57,7 +103,9 @@ export function createSimView(store) {
   const lampScreenBadgeEl = document.getElementById('lamp-screen-badge');
   const btnToggleInfo = document.getElementById('btn-toggle-info');
 
+  const benchToolbarEl = document.getElementById('bench-toolbar');
   const quickJumpGroupEl = document.getElementById('quick-jump-group');
+  const utilityCaptionEl = document.getElementById('utility-caption');
   const btnSnapToggle = document.getElementById('btn-snap-toggle');
   const btnHRuler = document.getElementById('btn-hruler');
   const btnVRuler = document.getElementById('btn-vruler');
@@ -65,6 +113,7 @@ export function createSimView(store) {
   const elementSelectorEl = document.getElementById('element-selector');
   const objectSelectorEl = document.getElementById('object-selector');
   const paramModeToggleEl = document.getElementById('param-mode-toggle');
+  const btnIndirectMode = document.getElementById('btn-indirect-mode');
   const paramSlidersEl = document.getElementById('param-sliders');
   const raySelectorEl = document.getElementById('ray-selector');
   const layerTogglesEl = document.getElementById('layer-toggles');
@@ -75,7 +124,6 @@ export function createSimView(store) {
     return store.state.config.activeTab === 'mirror' ? 'mirror' : 'lens';
   }
 
-  // Bind static toolbar buttons
   btnToggleInfo.addEventListener('click', () => {
     const key = currentBenchKey();
     const bench = store.state.config[key];
@@ -127,9 +175,28 @@ export function createSimView(store) {
 
   function renderDynamicControlShells(benchKey, bench, params) {
     const isPlane = bench.elementType === ELEMENT_TYPES.PLANE_MIRROR;
+    const isConvexMirror = bench.elementType === ELEMENT_TYPES.CONVEX_MIRROR;
     const sig = `${benchKey}|${bench.elementType}|${bench.controlMode}`;
     if (sig === lastControlsSignature) return;
     lastControlsSignature = sig;
+
+    // Quick-jump presets tailored to element physics
+    quickJumpGroupEl.innerHTML = '';
+    if (!isPlane) {
+      const cap = document.createElement('span');
+      cap.className = 'toolbar-caption';
+      cap.textContent = '快速定位：';
+      quickJumpGroupEl.appendChild(cap);
+      const list = isConvexMirror ? CONVEX_MIRROR_PRESETS : STANDARD_PRESETS;
+      for (const item of list) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'pill-btn';
+        b.dataset.preset = item.code;
+        b.textContent = item.label;
+        quickJumpGroupEl.appendChild(b);
+      }
+    }
 
     // Element selector
     const elemOpts = benchKey === 'lens' ? LENS_ELEMENTS : MIRROR_ELEMENTS;
@@ -161,10 +228,12 @@ export function createSimView(store) {
       objectSelectorEl.appendChild(b);
     }
 
-    // Parameter sliders
+    // Parameter mode toggle label (NO refractive index wording on Mirror tab!)
     paramModeToggleEl.hidden = isPlane;
-    paramSlidersEl.innerHTML = '';
+    btnIndirectMode.textContent = benchKey === 'lens' ? '曲率與折射率' : '曲率半徑';
 
+    // Parameter sliders
+    paramSlidersEl.innerHTML = '';
     const addSlider = ({ id, label, min, max, step, value, unit, onInput }) => {
       const row = document.createElement('label');
       row.className = 'slider-row';
@@ -195,13 +264,14 @@ export function createSimView(store) {
         onInput: (val) => store.updateBench(benchKey, { focalLengthMag: val }),
       });
     } else {
+      const rLimits = benchKey === 'lens' ? PARAM_LIMITS.lensRadius : PARAM_LIMITS.mirrorRadius;
       addSlider({
         id: 'slider-radius',
         label: '曲率半徑 R',
-        min: PARAM_LIMITS.radius.min,
-        max: PARAM_LIMITS.radius.max,
-        step: PARAM_LIMITS.radius.step,
-        value: Math.round(bench.radiusOfCurvature),
+        min: rLimits.min,
+        max: rLimits.max,
+        step: rLimits.step,
+        value: clamp(Math.round(bench.radiusOfCurvature), rLimits.min, rLimits.max),
         unit: ' cm',
         onInput: (val) => store.updateBench(benchKey, { radiusOfCurvature: val }),
       });
@@ -220,7 +290,7 @@ export function createSimView(store) {
       const derived = document.createElement('div');
       derived.id = 'derived-focal-note';
       derived.className = 'derived-note';
-      derived.textContent = `換算焦距 |f| = ${Math.round(params.focalMag)} cm`;
+      derived.textContent = `換算焦距 |f| = ${params.focalMag.toFixed(1)} cm`;
       paramSlidersEl.appendChild(derived);
     }
 
@@ -242,7 +312,12 @@ export function createSimView(store) {
       { key: 'showVirtualImage', label: '虛像', hide: false },
       { key: 'showLabels', label: '標籤', hide: false },
       { key: 'secondPointEnabled', label: '第二點', hide: false },
-      { key: 'showGuides', label: '輔助線', hide: benchKey !== 'lens' },
+      {
+        key: 'showGuides',
+        label: '輔助線',
+        hide: benchKey !== 'lens',
+        title: '顯示透鏡上下邊緣的楔形偏折輔助線，幫助理解凸透鏡會聚與凹透鏡發散方向',
+      },
     ];
     layerTogglesEl.innerHTML = '';
     for (const t of toggles) {
@@ -252,6 +327,7 @@ export function createSimView(store) {
       b.className = 'chip-btn';
       b.dataset.layerKey = t.key;
       b.textContent = t.label;
+      if (t.title) b.title = t.title;
       b.addEventListener('click', () => {
         const cur = store.state.config[benchKey][t.key];
         store.updateBench(benchKey, { [t.key]: !cur });
@@ -261,39 +337,42 @@ export function createSimView(store) {
   }
 
   function updateInfoStrip(bench, img, screenSpot) {
-    const visible = bench.showInfoCard;
-    infoStripEl.classList.toggle('is-masked', !visible);
-    btnToggleInfo.textContent = visible ? '隱藏資訊' : '顯示資訊';
-    btnToggleInfo.setAttribute('aria-pressed', String(visible));
+    const poeHidden = !bench.showInfoCard;
+    cardImgPosEl.classList.toggle('is-masked', poeHidden);
+    cardImgPropEl.classList.toggle('is-masked', poeHidden);
+    btnToggleInfo.classList.toggle('is-poe-active', poeHidden);
+    btnToggleInfo.textContent = poeHidden ? '揭曉成像與光路' : '課堂提問（隱藏答案）';
+    btnToggleInfo.setAttribute('aria-pressed', String(poeHidden));
 
-    if (!visible) {
-      infoObjPosEl.textContent = '已隱藏';
-      infoObjNumEl.textContent = '課堂提問中';
-      infoImgPosEl.textContent = '已隱藏';
-      infoImgNumEl.textContent = '課堂提問中';
-      infoImgPropEl.textContent = '已隱藏';
-      infoImgMagEl.textContent = '點右側揭曉';
+    // POE Rule: ALWAYS keep Object Position card visible so the class sees the experiment condition!
+    infoObjPosEl.textContent = img.objectPosition.fullLabel;
+    infoObjNumEl.textContent = `物距 p = ${Math.round(img.p)} cm`;
+
+    if (poeHidden) {
+      infoImgPosEl.textContent = '提問中：點右側揭曉';
+      infoImgNumEl.textContent = '像距 —';
+      infoImgPropEl.textContent = '提問中：點右側揭曉';
+      infoImgMagEl.textContent = '放大率 —';
+      lampScreenBadgeEl.hidden = true;
+      return;
+    }
+
+    infoImgPosEl.textContent = img.imagePosition.label;
+    if (img.status === 'ok' && Number.isFinite(img.q)) {
+      infoImgNumEl.textContent = `像距 |q| = ${Math.round(Math.abs(img.q))} cm`;
     } else {
-      infoObjPosEl.textContent = img.objectPosition.fullLabel;
-      infoObjNumEl.textContent = `p = ${Math.round(img.p)} cm`;
+      infoImgNumEl.textContent = '像距 —';
+    }
 
-      infoImgPosEl.textContent = img.imagePosition.label;
-      if (img.status === 'ok' && Number.isFinite(img.q)) {
-        infoImgNumEl.textContent = `|q| = ${Math.round(Math.abs(img.q))} cm`;
-      } else {
-        infoImgNumEl.textContent = '—';
-      }
-
-      const hiddenVirtualSuffix =
-        img.status === 'ok' && img.imageType === 'virtual' && !bench.showVirtualImage
-          ? '（虛像層已隱藏）'
-          : '';
-      infoImgPropEl.textContent = `${img.properties.label}${hiddenVirtualSuffix}`;
-      if (img.status === 'ok' && img.absMagnification !== null) {
-        infoImgMagEl.textContent = `|M| = ${img.absMagnification.toFixed(2)}`;
-      } else {
-        infoImgMagEl.textContent = '—';
-      }
+    const hiddenVirtualSuffix =
+      img.status === 'ok' && img.imageType === 'virtual' && !bench.showVirtualImage
+        ? '（虛像層已隱藏）'
+        : '';
+    infoImgPropEl.textContent = `${img.properties.label}${hiddenVirtualSuffix}`;
+    if (img.status === 'ok' && img.absMagnification !== null && bench.objectKind !== 'lamp') {
+      infoImgMagEl.textContent = `放大率 |M| = ${img.absMagnification.toFixed(2)}`;
+    } else {
+      infoImgMagEl.textContent = '放大率 —';
     }
 
     if (bench.objectKind === 'lamp' && isLensElement(bench.elementType) && screenSpot) {
@@ -307,8 +386,11 @@ export function createSimView(store) {
 
   function syncControlActiveStates(bench, params) {
     const isPlane = bench.elementType === ELEMENT_TYPES.PLANE_MIRROR;
+    const isConvexMirror = bench.elementType === ELEMENT_TYPES.CONVEX_MIRROR;
     quickJumpGroupEl.hidden = isPlane;
-    btnSnapToggle.hidden = isPlane;
+    utilityCaptionEl.hidden = !isPlane;
+    benchToolbarEl.classList.toggle('is-plane-mode', isPlane);
+    btnSnapToggle.hidden = isPlane || isConvexMirror;
 
     btnSnapToggle.classList.toggle('is-active', bench.snapEnabled);
     btnSnapToggle.setAttribute('aria-pressed', String(bench.snapEnabled));
@@ -317,7 +399,6 @@ export function createSimView(store) {
     btnVRuler.classList.toggle('is-active', bench.showVRuler);
     btnVRuler.setAttribute('aria-pressed', String(bench.showVRuler));
 
-    // Active states for segmented buttons
     for (const b of elementSelectorEl.querySelectorAll('[data-elem]')) {
       b.classList.toggle('is-active', b.dataset.elem === bench.elementType);
     }
@@ -336,7 +417,6 @@ export function createSimView(store) {
       b.setAttribute('aria-pressed', String(on));
     }
 
-    // Update slider values & labels cleanly
     const syncSlider = (id, val, display) => {
       const input = document.getElementById(id);
       const out = document.getElementById(`${id}-val`);
@@ -355,41 +435,69 @@ export function createSimView(store) {
   }
 
   function syncHitTargets(benchKey, bench, params) {
-    const isPlane = bench.elementType === ELEMENT_TYPES.PLANE_MIRROR;
     const targets = [];
 
-    // 1. Primary object hit box (zIndex 4)
+    // 1. Primary object body hit box: HORIZONTAL DRAG ONLY (locks objectY to prevent hand shake!)
     const objTop = Math.max(bench.objectY, 0);
     const objBot = Math.min(bench.objectY, 0);
-    const objH = Math.max(36, Math.abs(objTop - objBot) + 12);
+    const bodySpan = Math.max(32, Math.abs(objTop - objBot));
     targets.push({
       id: 'primary-object',
-      wx: bench.objectX - 24,
-      wy: objTop + 6,
-      wWidth: 48,
-      wHeight: objH,
+      wx: bench.objectX - 22,
+      wy: objTop,
+      wWidth: 44,
+      wHeight: bodySpan,
       zIndex: 4,
-      cursor: 'grab',
-      label: '拖曳物體改變位置與高度',
+      cursor: 'ew-resize',
+      label: '水平拖曳物體改變物距（物高鎖定）',
       enabled: true,
-      getSnapshot: () => ({ objectX: bench.objectX, objectY: bench.objectY }),
+      getSnapshot: () => ({ objectX: bench.objectX }),
       onDrag: (curWorld, delta, snap) => {
-        const rawX = snap.objectX + delta.dx;
-        // Keep object on left side in mirror mode (reflective side faces left); lens allows left side smoothly
-        const clampedRawX = clamp(rawX, -PARAM_LIMITS.objectDist.max, -PARAM_LIMITS.objectDist.min);
+        const rawX = clamp(
+          snap.objectX + delta.dx,
+          -PARAM_LIMITS.objectDist.max,
+          -PARAM_LIMITS.objectDist.min,
+        );
         const snapped = applyKeyPointSnap({
-          objectX: clampedRawX,
+          objectX: rawX,
           focalMag: params.focalMag,
           elementType: bench.elementType,
           snapEnabled: bench.snapEnabled,
         });
-        const nextY = clamp(
-          snap.objectY + delta.dy,
-          bench.objectKind === 'arrow' ? PARAM_LIMITS.objectHeight.min : 18,
-          PARAM_LIMITS.objectHeight.max,
-        );
         store.setEphemeral({ draggingId: 'primary-object', snappedLabel: snapped.snappedTo });
-        store.updateBench(benchKey, { objectX: snapped.objectX, objectY: nextY });
+        store.updateBench(benchKey, { objectX: snapped.objectX });
+      },
+      onCancel: (snap) => {
+        store.setEphemeral({ draggingId: null, snappedLabel: null });
+        if (snap) store.updateBench(benchKey, snap);
+      },
+      onEnd: () => {
+        store.setEphemeral({ draggingId: null, snappedLabel: null });
+      },
+      onNudge: (dx) => {
+        const nextX = clamp(bench.objectX + dx, -PARAM_LIMITS.objectDist.max, -PARAM_LIMITS.objectDist.min);
+        store.updateBench(benchKey, { objectX: nextX });
+      },
+    });
+
+    // 2. Top height handle: VERTICAL DRAG ONLY (locks objectX, higher zIndex than object body!)
+    const handleWorldY = bench.objectY + (bench.objectY >= 0 ? 9 : -9);
+    targets.push({
+      id: 'primary-object-height',
+      wx: bench.objectX - 16,
+      wy: handleWorldY + 16,
+      wWidth: 32,
+      wHeight: 32,
+      zIndex: 6,
+      cursor: 'ns-resize',
+      label: '上下拖曳手把調整物體高度',
+      enabled: true,
+      getSnapshot: () => ({ objectY: bench.objectY }),
+      onDrag: (curWorld, delta, snap) => {
+        const minY = bench.objectKind === 'arrow' ? PARAM_LIMITS.objectHeight.min : 18;
+        const nextY = clamp(snap.objectY + delta.dy, minY, PARAM_LIMITS.objectHeight.max);
+        store.setEphemeral({ draggingId: 'primary-object-height', snappedLabel: null });
+        store.updateBench(benchKey, { objectY: nextY });
       },
       onCancel: (snap) => {
         store.setEphemeral({ draggingId: null, snappedLabel: null });
@@ -399,59 +507,61 @@ export function createSimView(store) {
         store.setEphemeral({ draggingId: null, snappedLabel: null });
       },
       onNudge: (dx, dy) => {
-        const nextX = clamp(bench.objectX + dx, -PARAM_LIMITS.objectDist.max, -PARAM_LIMITS.objectDist.min);
-        const nextY = clamp(
-          bench.objectY + dy,
-          bench.objectKind === 'arrow' ? PARAM_LIMITS.objectHeight.min : 18,
-          PARAM_LIMITS.objectHeight.max,
-        );
-        store.updateBench(benchKey, { objectX: nextX, objectY: nextY });
+        const minY = bench.objectKind === 'arrow' ? PARAM_LIMITS.objectHeight.min : 18;
+        const nextY = clamp(bench.objectY + dy, minY, PARAM_LIMITS.objectHeight.max);
+        store.updateBench(benchKey, { objectY: nextY });
       },
     });
 
-    // 2. Draggable F handle (direct focal mode only, zIndex 3)
-    if (!isPlane && bench.showF && bench.controlMode === 'direct') {
-      targets.push({
-        id: 'focal-left',
-        wx: -params.focalMag - 16,
-        wy: 16,
-        wWidth: 32,
-        wHeight: 32,
-        zIndex: 3,
-        cursor: 'ew-resize',
-        label: '拖曳焦點 F 調整焦距',
-        enabled: true,
-        getSnapshot: () => ({ focalLengthMag: bench.focalLengthMag }),
-        onDrag: (curWorld, delta, snap) => {
-          const nextF = clamp(
-            Math.round(snap.focalLengthMag - delta.dx),
-            PARAM_LIMITS.focalMag.min,
-            PARAM_LIMITS.focalMag.max,
-          );
-          store.updateBench(benchKey, { focalLengthMag: nextF });
-        },
-        onCancel: (snap) => {
-          if (snap) store.updateBench(benchKey, snap);
-        },
-        onNudge: (dx) => {
-          const nextF = clamp(
-            Math.round(bench.focalLengthMag - dx),
-            PARAM_LIMITS.focalMag.min,
-            PARAM_LIMITS.focalMag.max,
-          );
-          store.updateBench(benchKey, { focalLengthMag: nextF });
-        },
-      });
+    // 3. Draggable Focal Point F handle(s) (both sides for lenses, active side for curved mirrors)
+    const focalSides = getFocalSides(bench.elementType);
+    if (focalSides.length > 0 && bench.showF && bench.controlMode === 'direct') {
+      for (const side of focalSides) {
+        const fx = side * params.focalMag;
+        if (Math.abs(fx) <= 305) {
+          targets.push({
+            id: side < 0 ? 'focal-left' : 'focal-right',
+            wx: fx - 16,
+            wy: 16,
+            wWidth: 32,
+            wHeight: 32,
+            zIndex: 5,
+            cursor: 'ew-resize',
+            label: side < 0 ? '拖曳左側焦點 F 調整焦距' : '拖曳右側焦點 F 調整焦距',
+            enabled: true,
+            getSnapshot: () => ({ focalLengthMag: bench.focalLengthMag }),
+            onDrag: (curWorld, delta, snap) => {
+              const nextF = clamp(
+                Math.round(snap.focalLengthMag + side * delta.dx),
+                PARAM_LIMITS.focalMag.min,
+                PARAM_LIMITS.focalMag.max,
+              );
+              store.updateBench(benchKey, { focalLengthMag: nextF });
+            },
+            onCancel: (snap) => {
+              if (snap) store.updateBench(benchKey, snap);
+            },
+            onNudge: (dx) => {
+              const nextF = clamp(
+                Math.round(bench.focalLengthMag + side * dx),
+                PARAM_LIMITS.focalMag.min,
+                PARAM_LIMITS.focalMag.max,
+              );
+              store.updateBench(benchKey, { focalLengthMag: nextF });
+            },
+          });
+        }
+      }
     }
 
-    // 3. Projection screen (Lens + Lamp only, zIndex 5)
+    // 4. Projection screen (Lens + Lamp only)
     if (bench.objectKind === 'lamp' && isLensElement(bench.elementType)) {
       targets.push({
         id: 'projection-screen',
         wx: bench.screenX - 20,
-        wy: 96,
+        wy: 82,
         wWidth: 40,
-        wHeight: 192,
+        wHeight: 168,
         zIndex: 5,
         cursor: 'ew-resize',
         label: '拖曳紙屏觀察聚焦與散焦',
@@ -479,7 +589,7 @@ export function createSimView(store) {
       });
     }
 
-    // 4. Second point (zIndex 6)
+    // 5. Second point
     if (bench.secondPointEnabled) {
       targets.push({
         id: 'second-point',
@@ -510,7 +620,7 @@ export function createSimView(store) {
       });
     }
 
-    // 5. Horizontal Ruler (zIndex 7)
+    // 6. Rulers
     if (bench.showHRuler) {
       targets.push({
         id: 'h-ruler',
@@ -537,7 +647,6 @@ export function createSimView(store) {
       });
     }
 
-    // 6. Vertical Ruler (zIndex 7)
     if (bench.showVRuler) {
       targets.push({
         id: 'v-ruler',
@@ -576,6 +685,7 @@ export function createSimView(store) {
 
     const bench = store.state.config[tab];
     const params = computeOpticalParams(bench);
+    const poeHidden = !bench.showInfoCard;
 
     const imageResult = computeImage({
       elementType: bench.elementType,
@@ -583,21 +693,28 @@ export function createSimView(store) {
       objectX: bench.objectX,
       objectY: bench.objectY,
       diameter: params.diameter,
+      objectKind: bench.objectKind,
     });
 
-    const rays = traceRays({
-      elementType: bench.elementType,
-      signedF: params.signedF,
-      diameter: params.diameter,
-      objectX: bench.objectX,
-      objectY: bench.objectY,
-      rayMode: bench.rayMode,
-      imageResult,
-    });
+    const activeScreenX =
+      bench.objectKind === 'lamp' && isLensElement(bench.elementType) ? bench.screenX : null;
+
+    const rays = poeHidden
+      ? []
+      : traceRays({
+          elementType: bench.elementType,
+          signedF: params.signedF,
+          diameter: params.diameter,
+          objectX: bench.objectX,
+          objectY: bench.objectY,
+          rayMode: bench.rayMode,
+          imageResult,
+          screenX: activeScreenX,
+        });
 
     let secondImageResult = null;
     let secondRays = [];
-    if (bench.secondPointEnabled) {
+    if (bench.secondPointEnabled && !poeHidden) {
       secondImageResult = computeImage({
         elementType: bench.elementType,
         signedF: params.signedF,
@@ -613,6 +730,7 @@ export function createSimView(store) {
         objectY: bench.secondPointY,
         rayMode: bench.rayMode,
         imageResult: secondImageResult,
+        screenX: activeScreenX,
       });
     }
 
@@ -631,6 +749,9 @@ export function createSimView(store) {
     syncControlActiveStates(bench, params);
     updateInfoStrip(bench, imageResult, screenSpot);
 
+    const showRaysNow = !poeHidden && bench.rayMode !== 'none';
+    renderRayLegend(rayLegendEl, bench.elementType, showRaysNow && bench.rayMode === 'principal');
+
     renderOpticsSvg(svgEl, {
       elementType: bench.elementType,
       focalMag: params.focalMag,
@@ -640,8 +761,9 @@ export function createSimView(store) {
       objectY: bench.objectY,
       imageResult,
       rays,
-      showRays: bench.rayMode !== 'none',
-      showImage: true,
+      rayMode: bench.rayMode,
+      showRays: showRaysNow,
+      showImage: !poeHidden,
       showF: bench.showF,
       show2F: bench.show2F,
       showVirtualImage: bench.showVirtualImage,
@@ -660,9 +782,12 @@ export function createSimView(store) {
       vRulerPos: bench.vRulerPos,
       hideElement: false,
       snappedLabel: store.state.ephemeral.snappedLabel,
+      draggableObject: true,
+      draggableHeight: true,
+      draggableFocus: bench.controlMode === 'direct',
+      poeHidden,
     });
 
-    // Highlight active quick-jump pill matching current interval
     for (const btn of quickJumpGroupEl.querySelectorAll('[data-preset]')) {
       btn.classList.toggle('is-active', btn.dataset.preset === imageResult.objectPosition.code);
     }

@@ -1,7 +1,7 @@
 /**
  * Pure geometric optics physics engine (thin lens & paraxial spherical/plane mirror).
  * Zero DOM dependencies. World coordinates in centimeters (cm):
- *   - Optical element center at (0, 0)
+ *   - Optical element vertex/center at (0, 0)
  *   - Principal axis at y = 0, +y upward, +x rightward
  */
 
@@ -13,11 +13,16 @@ export const STAGE_BOUNDS = Object.freeze({
 });
 
 export const PARAM_LIMITS = Object.freeze({
-  focalMag: { min: 40, max: 140, step: 1, default: 80 },
-  radius: { min: 60, max: 160, step: 1, default: 80 },
-  refractiveIndex: { min: 1.2, max: 1.9, step: 0.01, default: 1.5 },
+  // Max direct focal length 115 cm ensures 2F = 230 cm < objectDist.max (280 cm),
+  // so clicking "> 2F" ALWAYS satisfies p > 2F strictly.
+  focalMag: { min: 40, max: 115, step: 1, default: 80 },
+  // Lens indirect limits: R in [60, 110], n in [1.45, 1.95] -> |f| in [31.6, 122.2] cm (always inside stage!)
+  lensRadius: { min: 60, max: 110, step: 1, default: 80 },
+  // Mirror indirect limits: R in [80, 230] -> |f| = R/2 in [40, 115] cm
+  mirrorRadius: { min: 80, max: 230, step: 2, default: 160 },
+  refractiveIndex: { min: 1.45, max: 1.95, step: 0.01, default: 1.5 },
   diameter: { min: 60, max: 140, step: 2, default: 100 },
-  objectHeight: { min: -95, max: 95, default: 56 },
+  objectHeight: { min: -95, max: 95, default: 44 },
   objectDist: { min: 14, max: 280 },
   screenDist: { min: 28, max: 285 },
 });
@@ -41,6 +46,7 @@ export const ELEMENT_META = Object.freeze({
 export const FOCAL_TOLERANCE_CM = 1.5;
 export const SNAP_THRESHOLD_CM = 3.5;
 export const EQUAL_SIZE_TOLERANCE = 0.035;
+export const SCREEN_HALF_HEIGHT_CM = 74;
 
 export function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
@@ -55,6 +61,57 @@ export function isConvergingElement(elementType) {
 }
 
 /**
+ * Return which sides (-1 = left, +1 = right) have physical/virtual F & 2F points.
+ * - Lenses: both sides [-1, 1]
+ * - Concave mirror (reflecting left): mirror-front left [-1] only
+ * - Convex mirror (reflecting left): mirror-back right [1] only
+ * - Plane mirror: none []
+ */
+export function getFocalSides(elementType) {
+  if (isLensElement(elementType)) return [-1, 1];
+  if (elementType === ELEMENT_TYPES.CONCAVE_MIRROR) return [-1];
+  if (elementType === ELEMENT_TYPES.CONVEX_MIRROR) return [1];
+  return [];
+}
+
+/**
+ * Paraxial shallow-arc sagitta (cm) at mirror rim y = ±D/2.
+ * Shared single source of truth between SVG curve rendering and ray-surface hit points.
+ */
+export function getMirrorSagitta(elementType, focalMag) {
+  if (
+    elementType !== ELEMENT_TYPES.CONCAVE_MIRROR &&
+    elementType !== ELEMENT_TYPES.CONVEX_MIRROR
+  ) {
+    return 0;
+  }
+  const invF = Number.isFinite(focalMag) ? clamp(80 / focalMag, 0.55, 1.8) : 1;
+  return clamp(4.2 + 2.6 * invF, 4.5, 8.2);
+}
+
+/**
+ * Exact x-coordinate of the reflective surface at height y (for |y| <= D/2).
+ * Matches the quadratic Bezier curve M (edgeX, -D/2) Q (-edgeX, 0) (edgeX, +D/2):
+ *   x(y) = edgeX * (y / (D/2))^2
+ * Vertex at y = 0 is strictly x = 0. Outside physical aperture returns 0 (ideal principal plane).
+ */
+export function getMirrorSurfaceX(elementType, y, focalMag, diameter = PARAM_LIMITS.diameter.default) {
+  const halfD = diameter / 2;
+  if (Math.abs(y) > halfD) return 0;
+  if (elementType === ELEMENT_TYPES.CONCAVE_MIRROR) {
+    const sag = getMirrorSagitta(elementType, focalMag);
+    const u = y / halfD;
+    return -sag * u * u;
+  }
+  if (elementType === ELEMENT_TYPES.CONVEX_MIRROR) {
+    const sag = getMirrorSagitta(elementType, focalMag);
+    const u = y / halfD;
+    return sag * u * u;
+  }
+  return 0;
+}
+
+/**
  * Compute signed focal length and derived optical parameters.
  * Lens maker formula for symmetric thin lens: |f| = R / (2 * (n - 1))
  * Spherical mirror paraxial formula: |f| = R / 2
@@ -63,7 +120,7 @@ export function computeOpticalParams({
   elementType,
   controlMode = 'direct',
   focalLengthMag = PARAM_LIMITS.focalMag.default,
-  radiusOfCurvature = PARAM_LIMITS.radius.default,
+  radiusOfCurvature = null,
   refractiveIndex = PARAM_LIMITS.refractiveIndex.default,
   diameter = PARAM_LIMITS.diameter.default,
 }) {
@@ -73,7 +130,11 @@ export function computeOpticalParams({
   }
 
   const D = clamp(diameter, PARAM_LIMITS.diameter.min, PARAM_LIMITS.diameter.max);
-  const n = clamp(refractiveIndex, PARAM_LIMITS.refractiveIndex.min, PARAM_LIMITS.refractiveIndex.max);
+  const n = clamp(
+    refractiveIndex,
+    PARAM_LIMITS.refractiveIndex.min,
+    PARAM_LIMITS.refractiveIndex.max,
+  );
 
   if (meta.isPlane) {
     return {
@@ -91,10 +152,13 @@ export function computeOpticalParams({
   let R;
 
   if (controlMode === 'indirect') {
-    R = clamp(radiusOfCurvature, PARAM_LIMITS.radius.min, PARAM_LIMITS.radius.max);
     if (meta.kind === 'lens') {
+      const rawR = radiusOfCurvature ?? PARAM_LIMITS.lensRadius.default;
+      R = clamp(rawR, PARAM_LIMITS.lensRadius.min, PARAM_LIMITS.lensRadius.max);
       fMag = R / (2 * (n - 1));
     } else {
+      const rawR = radiusOfCurvature ?? PARAM_LIMITS.mirrorRadius.default;
+      R = clamp(rawR, PARAM_LIMITS.mirrorRadius.min, PARAM_LIMITS.mirrorRadius.max);
       fMag = R / 2;
     }
   } else {
@@ -120,6 +184,7 @@ export function computeOpticalParams({
 
 /**
  * Apply subtle magnetic snapping to F and 2F along the object side.
+ * Only applies when real/front-side F & 2F exist (lenses & concave mirror; not convex/plane mirror).
  */
 export function applyKeyPointSnap({
   objectX,
@@ -130,8 +195,15 @@ export function applyKeyPointSnap({
 }) {
   const side = objectX <= 0 ? -1 : 1;
   const rawP = clamp(Math.abs(objectX), PARAM_LIMITS.objectDist.min, PARAM_LIMITS.objectDist.max);
+  const focalSides = getFocalSides(elementType);
+  const hasObjectSideFocus = focalSides.includes(side);
 
-  if (!snapEnabled || !Number.isFinite(focalMag) || elementType === ELEMENT_TYPES.PLANE_MIRROR) {
+  if (
+    !snapEnabled ||
+    !Number.isFinite(focalMag) ||
+    !hasObjectSideFocus ||
+    elementType === ELEMENT_TYPES.PLANE_MIRROR
+  ) {
     return { objectX: side * rawP, snappedTo: null };
   }
 
@@ -149,15 +221,20 @@ export function applyKeyPointSnap({
  */
 export function getPresetObjectX(preset, focalMag, side = -1) {
   const s = side >= 0 ? 1 : -1;
+  if (preset === 'far') return s * 225;
+  if (preset === 'mid') return s * 130;
+  if (preset === 'near') return s * 52;
+
   if (!Number.isFinite(focalMag)) {
     return s * 140;
   }
-  const maxP = PARAM_LIMITS.objectDist.max - 10;
+  const maxP = PARAM_LIMITS.objectDist.max - 2;
   const minP = PARAM_LIMITS.objectDist.min + 4;
   let targetP;
   switch (preset) {
     case 'gt2f':
-      targetP = Math.min(maxP, Math.max(2 * focalMag + 22, 2.55 * focalMag));
+      // Guarantees strictly > 2F for all allowed focal lengths
+      targetP = Math.min(maxP, Math.max(2 * focalMag + 22, 2.45 * focalMag));
       break;
     case 'eq2f':
       targetP = Math.min(maxP, 2 * focalMag);
@@ -179,11 +256,16 @@ export function getPresetObjectX(preset, focalMag, side = -1) {
 
 /**
  * Classify object distance interval relative to F and 2F.
+ * Plane mirror & convex mirror have no front-side real F/2F -> always "鏡前任意位置".
  */
 export function classifyObjectPosition(p, focalMag, elementType) {
-  if (elementType === ELEMENT_TYPES.PLANE_MIRROR || !Number.isFinite(focalMag)) {
+  if (
+    elementType === ELEMENT_TYPES.PLANE_MIRROR ||
+    elementType === ELEMENT_TYPES.CONVEX_MIRROR ||
+    !Number.isFinite(focalMag)
+  ) {
     return {
-      code: 'plane-front',
+      code: 'mirror-front',
       shortLabel: '鏡前任意位置',
       fullLabel: '鏡前任意位置',
     };
@@ -240,14 +322,12 @@ export function classifyImagePosition({ elementType, focalMag, status, p, q, ima
       }
       return { code: 'opp-between', label: '異側焦點與二倍焦距間 (F~2F)' };
     }
-    // Virtual lens image (same side as object)
     if (elementType === ELEMENT_TYPES.CONCAVE_LENS) {
       return { code: 'same-ltf', label: '同側焦點內 (< F)' };
     }
     return { code: 'same-behind-object', label: '同側物體後方' };
   }
 
-  // Spherical mirror
   if (imageType === 'real') {
     if (Math.abs(absQ - 2 * focalMag) <= Math.max(2.2, 0.03 * focalMag)) {
       return { code: 'front-eq2f', label: '鏡前二倍焦距上 (= 2F)' };
@@ -266,13 +346,29 @@ export function classifyImagePosition({ elementType, focalMag, status, p, q, ima
 
 /**
  * Build standard Chinese description of image properties.
+ * Uses dedicated point-source semantics for the lamp object (avoids confusing "倒立" for a point bulb).
  */
-export function describeImageProperties({ status, orientation, sizeRelation, imageType, objectY }) {
+export function describeImageProperties({
+  status,
+  orientation,
+  sizeRelation,
+  imageType,
+  objectY,
+  objectKind = 'candle',
+}) {
   if (status === 'no-image') {
-    return { code: 'no-image', label: '平行光不成像' };
+    return {
+      code: 'no-image',
+      label: objectKind === 'lamp' ? '平行光（無法於紙屏聚焦）' : '平行光不成像',
+    };
   }
   if (status !== 'ok') {
     return { code: 'invalid', label: '—' };
+  }
+  if (objectKind === 'lamp') {
+    return imageType === 'real'
+      ? { code: 'lamp-real-focus', label: '可聚焦實像亮點' }
+      : { code: 'lamp-virtual-diverge', label: '發散光（虛像，無法聚焦）' };
   }
   if (Math.abs(objectY) < 1e-6) {
     return {
@@ -301,6 +397,7 @@ export function computeImage({
   objectX,
   objectY,
   diameter = PARAM_LIMITS.diameter.default,
+  objectKind = 'candle',
 }) {
   const meta = ELEMENT_META[elementType];
   if (!meta) {
@@ -339,9 +436,9 @@ export function computeImage({
 
   if (meta.isPlane || !Number.isFinite(signedF)) {
     const q = -p;
-    const imageX = realSide * q; // Opposite side of mirror, symmetric across x = 0
+    const imageX = realSide * q;
     const M = 1;
-    const imageY = objectY;
+    const imageY = objectY === 0 ? 0 : objectY;
     const imagePosition = classifyImagePosition({
       elementType,
       focalMag: Infinity,
@@ -356,6 +453,7 @@ export function computeImage({
       sizeRelation: 'equal',
       imageType: 'virtual',
       objectY,
+      objectKind,
     });
     return {
       status: 'ok',
@@ -379,7 +477,6 @@ export function computeImage({
     };
   }
 
-  // Focal point singularity for converging elements (convex lens, concave mirror)
   if (signedF > 0 && Math.abs(p - signedF) <= FOCAL_TOLERANCE_CM) {
     return {
       status: 'no-image',
@@ -406,7 +503,7 @@ export function computeImage({
         q: Infinity,
         imageType: 'none',
       }),
-      properties: describeImageProperties({ status: 'no-image', objectY }),
+      properties: describeImageProperties({ status: 'no-image', objectY, objectKind }),
     };
   }
 
@@ -439,6 +536,7 @@ export function computeImage({
     sizeRelation,
     imageType,
     objectY,
+    objectKind,
   });
 
   return {
@@ -463,9 +561,6 @@ export function computeImage({
   };
 }
 
-/**
- * Extend a ray starting at (x0, y0) along direction (dx, dy) to the stage bounding box.
- */
 function extendRayToBounds(x0, y0, dx, dy, bounds = STAGE_BOUNDS) {
   const margin = 40;
   const minX = bounds.minX - margin;
@@ -492,8 +587,11 @@ function extendRayToBounds(x0, y0, dx, dy, bounds = STAGE_BOUNDS) {
 }
 
 /**
- * Trace optical rays from a source point (objectX, objectY) through/off the optical element.
- * Supports rayMode: 'principal' | 'marginal' | 'many' | 'none'.
+ * Trace optical rays from (objectX, objectY) through/off the optical element.
+ * - Spherical mirror rays hit the exact paraxial surface x = getMirrorSurfaceX(...)
+ * - Principal rays hitting outside physical aperture (|yHit| > D/2) are flagged outsideAperture: true
+ * - Marginal & Many rays stay strictly inside [-D/2, +D/2]
+ * - Optional screenX clips outgoing lens rays hitting the opaque projection screen
  */
 export function traceRays({
   elementType,
@@ -501,8 +599,10 @@ export function traceRays({
   diameter = PARAM_LIMITS.diameter.default,
   objectX,
   objectY,
-  rayMode = 'marginal',
+  rayMode = 'principal',
   imageResult = null,
+  screenX = null,
+  screenHalfHeight = SCREEN_HALF_HEIGHT_CM,
 }) {
   if (rayMode === 'none') {
     return [];
@@ -522,23 +622,18 @@ export function traceRays({
     return [];
   }
 
-  const halfD = (diameter / 2) * 0.96;
+  const halfD = diameter / 2;
+  const apertureLimit = halfD * 0.96;
   const focalMag = Number.isFinite(signedF) ? Math.abs(signedF) : Infinity;
   const hitSpecs = [];
 
   if (rayMode === 'principal') {
-    // 1. Parallel to principal axis -> hits element at y = objectY
     hitSpecs.push({ yHit: objectY, kind: 'parallel' });
-    // 2. Through optical center (lens) or vertex (mirror) -> hits at y = 0
     hitSpecs.push({ yHit: 0, kind: 'center' });
-    // 3. Through focal point (for curved elements when not at F)
     if (Number.isFinite(signedF) && img.status === 'ok') {
-      // Focal point governing ray 3:
-      // Convex lens: object-side F at (objectSide * f, 0)
-      // Concave lens: opposite-side virtual F at (-objectSide * |f|, 0)
-      // Concave mirror: mirror-front F at (objectSide * f, 0)
-      // Convex mirror: mirror-back virtual F at (-objectSide * |f|, 0)
-      const f3x = isConvergingElement(elementType) ? img.objectSide * focalMag : -img.objectSide * focalMag;
+      const f3x = isConvergingElement(elementType)
+        ? img.objectSide * focalMag
+        : -img.objectSide * focalMag;
       const denom = objectX - f3x;
       if (Math.abs(denom) > 2.5) {
         const yHit3 = objectY * (-f3x / denom);
@@ -548,54 +643,74 @@ export function traceRays({
       }
     }
   } else if (rayMode === 'marginal') {
-    hitSpecs.push({ yHit: halfD, kind: 'marginal-top' });
+    hitSpecs.push({ yHit: apertureLimit, kind: 'marginal-top' });
     hitSpecs.push({ yHit: 0, kind: 'marginal-center' });
-    hitSpecs.push({ yHit: -halfD, kind: 'marginal-bottom' });
+    hitSpecs.push({ yHit: -apertureLimit, kind: 'marginal-bottom' });
   } else if (rayMode === 'many') {
     const count = 11;
     for (let i = 0; i < count; i += 1) {
       const t = i / (count - 1);
-      const yHit = halfD - t * (2 * halfD);
+      const yHit = apertureLimit - t * (2 * apertureLimit);
       hitSpecs.push({ yHit, kind: 'many' });
     }
   }
 
   const rays = [];
   for (const spec of hitSpecs) {
+    const outsideAperture = Math.abs(spec.yHit) > halfD + 0.01;
+    const hitX = outsideAperture
+      ? 0
+      : getMirrorSurfaceX(elementType, spec.yHit, focalMag, diameter);
     const pStart = { x: objectX, y: objectY };
-    const pHit = { x: 0, y: spec.yHit };
+    const pHit = { x: hitX, y: spec.yHit };
 
     let outDx;
     let outDy;
     let virtualExt = null;
 
     if (img.status === 'no-image') {
-      // All outgoing rays emerge parallel to the central / vertex ray
-      // For convex lens: central ray continues from (objectX, objectY) through (0, 0) -> dx = -objectX = realSide * p, dy = -objectY
-      // For concave mirror: ray hitting vertex (0,0) reflects with dx = realSide * p, dy = -objectY
       outDx = img.realSide * img.p;
       outDy = -objectY;
     } else if (img.imageType === 'real') {
-      // Outgoing ray passes directly through the real image point (imageX, imageY)
-      outDx = img.imageX;
-      outDy = img.imageY - spec.yHit;
+      outDx = img.imageX - pHit.x;
+      outDy = img.imageY - pHit.y;
     } else {
-      // Virtual image: outgoing ray diverges away from (imageX, imageY) into realSide
-      outDx = -img.imageX;
-      outDy = spec.yHit - img.imageY;
+      outDx = pHit.x - img.imageX;
+      outDy = pHit.y - img.imageY;
       virtualExt = [pHit, { x: img.imageX, y: img.imageY }];
     }
 
-    // Ensure outgoing ray strictly travels into realSide
     if (outDx * img.realSide < 0) {
       outDx = -outDx;
       outDy = -outDy;
     }
 
-    const pEnd = extendRayToBounds(pHit.x, pHit.y, outDx, outDy);
+    let pEnd = extendRayToBounds(pHit.x, pHit.y, outDx, outDy);
+    let blockedByScreen = false;
+
+    // Clip outgoing rays that strike the opaque projection screen (Lens + Lamp mode)
+    if (
+      typeof screenX === 'number' &&
+      Number.isFinite(screenX) &&
+      isLensElement(elementType) &&
+      !outsideAperture &&
+      (screenX - pHit.x) * (pEnd.x - pHit.x) > 0 &&
+      Math.abs(pEnd.x - pHit.x) >= Math.abs(screenX - pHit.x)
+    ) {
+      const tScreen = (screenX - pHit.x) / (pEnd.x - pHit.x);
+      const yAtScreen = pHit.y + tScreen * (pEnd.y - pHit.y);
+      if (Math.abs(yAtScreen) <= screenHalfHeight) {
+        pEnd = { x: screenX, y: yAtScreen };
+        blockedByScreen = true;
+      }
+    }
+
     rays.push({
       kind: spec.kind,
       yHit: spec.yHit,
+      hitX,
+      outsideAperture,
+      blockedByScreen,
       incident: [pStart, pHit],
       outgoing: [pHit, pEnd],
       virtualExt,
@@ -607,7 +722,6 @@ export function traceRays({
 
 /**
  * Compute projection screen illumination spot for the Lens + Light Lamp object.
- * Models circle of confusion based on lens aperture and defocus distance.
  */
 export function computeScreenSpot({
   lampX,
@@ -631,7 +745,6 @@ export function computeScreenSpot({
   const s = Math.abs(screenX);
   const halfD = diameter / 2;
 
-  // Screen must be on realSide (opposite side of lamp for lenses)
   if (screenX * imageResult.realSide <= 0) {
     return {
       canFocus: false,
@@ -644,16 +757,14 @@ export function computeScreenSpot({
     };
   }
 
-  // Central ray intersection at screenX
   const centralY = lampY * (screenX / lampX);
 
   if (imageResult.status === 'no-image') {
-    // Parallel beam of width ~ diameter
     return {
       canFocus: false,
       isFocused: false,
       spotY: centralY,
-      spotRadius: clamp(halfD * 0.9, 24, 75),
+      spotRadius: clamp(halfD * 0.9, 24, 68),
       intensity: 0.22,
       defocusCm: null,
       statusText: '平行光不成像，紙屏呈散射光斑',
@@ -661,9 +772,8 @@ export function computeScreenSpot({
   }
 
   if (imageResult.imageType !== 'real') {
-    // Diverging rays from virtual image at |q| behind lens
     const absQ = Math.abs(imageResult.q);
-    const radius = clamp(halfD * ((s + absQ) / Math.max(15, absQ)), 28, 95);
+    const radius = clamp(halfD * ((s + absQ) / Math.max(15, absQ)), 28, 72);
     return {
       canFocus: false,
       isFocused: false,
@@ -675,11 +785,10 @@ export function computeScreenSpot({
     };
   }
 
-  // Real image formed at q > 0 on realSide
   const defocusCm = Math.abs(s - imageResult.q);
   const sharpRadius = 4.2;
   const geomBlur = halfD * (defocusCm / Math.max(12, imageResult.q));
-  const spotRadius = clamp(Math.hypot(sharpRadius, geomBlur), sharpRadius, 92);
+  const spotRadius = clamp(Math.hypot(sharpRadius, geomBlur), sharpRadius, 70);
   const apertureFactor = clamp(Math.pow(diameter / 100, 1.35), 0.4, 1.25);
   const focusFactor = Math.pow(sharpRadius / spotRadius, 1.05);
   const intensity = clamp(focusFactor * apertureFactor, 0.1, 1.0);

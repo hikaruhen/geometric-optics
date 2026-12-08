@@ -3,10 +3,10 @@
  *   1. config     : experiment setup & view toggles (lens bench, mirror bench, active tab)
  *   2. progress   : quiz challenge state & localStorage-persisted star ratings
  *   3. playIntent : static/paused intent & modal states (never auto-plays or wipes progress)
- *   4. ephemeral  : transient drag state, snap indicator, toast/popover
+ *   4. ephemeral  : transient drag state, snap indicator, selection
  */
 
-import { ELEMENT_TYPES, PARAM_LIMITS } from '../physics/optics.js';
+import { ELEMENT_TYPES, PARAM_LIMITS, clamp } from '../physics/optics.js';
 import { QUIZ_LEVELS, QUIZ_TYPES, computeStars } from '../physics/quiz-engine.js';
 
 const STORAGE_KEY = 'geometric-optics-quiz-progress-v1';
@@ -18,11 +18,11 @@ export function createDefaultBenchConfig(mode) {
       objectKind: 'candle',
       controlMode: 'direct',
       focalLengthMag: 80,
-      radiusOfCurvature: 160,
-      refractiveIndex: 1.5,
-      diameter: 100,
+      radiusOfCurvature: PARAM_LIMITS.mirrorRadius.default,
+      refractiveIndex: PARAM_LIMITS.refractiveIndex.default,
+      diameter: PARAM_LIMITS.diameter.default,
       objectX: -195,
-      objectY: 54,
+      objectY: 44,
       secondPointEnabled: false,
       secondPointX: -150,
       secondPointY: 34,
@@ -46,11 +46,11 @@ export function createDefaultBenchConfig(mode) {
     objectKind: 'candle',
     controlMode: 'direct',
     focalLengthMag: 80,
-    radiusOfCurvature: 80,
-    refractiveIndex: 1.5,
-    diameter: 100,
+    radiusOfCurvature: PARAM_LIMITS.lensRadius.default,
+    refractiveIndex: PARAM_LIMITS.refractiveIndex.default,
+    diameter: PARAM_LIMITS.diameter.default,
     objectX: -195,
-    objectY: 54,
+    objectY: 44,
     secondPointEnabled: false,
     secondPointX: -150,
     secondPointY: 34,
@@ -125,11 +125,12 @@ export function createStore() {
     },
     progress: {
       starsByLevel: loadSavedStars(),
-      quizSession: null, // null = level selector hub; object = active level session
+      quizSession: null,
     },
     playIntent: {
       paused: true,
       showHelpModal: false,
+      showConfirmResetModal: false,
     },
     ephemeral: {
       draggingId: null,
@@ -162,6 +163,7 @@ export function createStore() {
     state.ephemeral.draggingId = null;
     state.ephemeral.snappedLabel = null;
     state.ephemeral.selectedTargetId = null;
+    state.playIntent.showConfirmResetModal = false;
     notify();
   }
 
@@ -169,23 +171,29 @@ export function createStore() {
     const bench = state.config[benchKey];
     if (!bench) return;
     Object.assign(bench, patch);
+
+    // Prevent upside-down candle/penguin/lamp when switching away from an inverted arrow
+    if ('objectKind' in patch && patch.objectKind !== 'arrow' && bench.objectY < 18) {
+      bench.objectY = clamp(Math.abs(bench.objectY), 18, PARAM_LIMITS.objectHeight.max);
+    }
+
     // Keep radiusOfCurvature and focalLengthMag synchronized when switching controlMode
     if ('controlMode' in patch) {
       const n = bench.refractiveIndex;
       if (patch.controlMode === 'indirect') {
-        const targetR = benchKey === 'lens' ? 2 * (n - 1) * bench.focalLengthMag : 2 * bench.focalLengthMag;
-        bench.radiusOfCurvature = Math.max(
-          PARAM_LIMITS.radius.min,
-          Math.min(PARAM_LIMITS.radius.max, Math.round(targetR)),
-        );
+        const limits = benchKey === 'lens' ? PARAM_LIMITS.lensRadius : PARAM_LIMITS.mirrorRadius;
+        const targetR =
+          benchKey === 'lens' ? 2 * (n - 1) * bench.focalLengthMag : 2 * bench.focalLengthMag;
+        bench.radiusOfCurvature = clamp(Math.round(targetR), limits.min, limits.max);
       } else {
         const targetF =
           benchKey === 'lens'
             ? bench.radiusOfCurvature / (2 * (n - 1))
             : bench.radiusOfCurvature / 2;
-        bench.focalLengthMag = Math.max(
+        bench.focalLengthMag = clamp(
+          Math.round(targetF),
           PARAM_LIMITS.focalMag.min,
-          Math.min(PARAM_LIMITS.focalMag.max, Math.round(targetF)),
+          PARAM_LIMITS.focalMag.max,
         );
       }
     }
@@ -210,11 +218,17 @@ export function createStore() {
     notify();
   }
 
+  function setConfirmResetModal(open) {
+    state.playIntent.showConfirmResetModal = Boolean(open);
+    notify();
+  }
+
   // Quiz actions
   function startQuizLevel(levelId) {
     state.progress.quizSession = createLevelSession(levelId);
     state.ephemeral.draggingId = null;
     state.ephemeral.snappedLabel = null;
+    state.playIntent.showConfirmResetModal = false;
     notify();
   }
 
@@ -257,7 +271,6 @@ export function createStore() {
     const level = QUIZ_LEVELS.find((l) => l.id === session.levelId);
     if (!level) return;
     if (index >= level.questions.length) {
-      // Complete level and persist best star rating
       const firstTryCount = level.questions.filter(
         (q) => session.answers[q.id]?.firstTryCorrect,
       ).length;
@@ -279,6 +292,7 @@ export function createStore() {
   function resetAllQuizProgress() {
     state.progress.starsByLevel = {};
     state.progress.quizSession = null;
+    state.playIntent.showConfirmResetModal = false;
     saveStars({});
     notify();
   }
@@ -292,6 +306,7 @@ export function createStore() {
     resetBench,
     setEphemeral,
     setHelpModal,
+    setConfirmResetModal,
     startQuizLevel,
     exitQuizLevel,
     updateQuizAnswer,

@@ -1,6 +1,6 @@
 /**
  * Application bootstrap: wires 4-layer store, Lens/Mirror exploration view,
- * Quiz challenge view, fullscreen toggle, help modal, and responsive layout sync.
+ * Quiz challenge view, fullscreen toggle, help modal, reset confirmation modal, and resize sync.
  */
 
 import { createStore } from './state/store.js';
@@ -20,6 +20,11 @@ const btnHelp = document.getElementById('btn-help');
 const btnFullscreen = document.getElementById('btn-fullscreen');
 const helpModalEl = document.getElementById('help-modal');
 const btnCloseHelp = document.getElementById('btn-close-help');
+
+const confirmResetModalEl = document.getElementById('confirm-reset-modal');
+const btnConfirmResetClose = document.getElementById('btn-confirm-reset-close');
+const btnConfirmResetCancel = document.getElementById('btn-confirm-reset-cancel');
+const btnConfirmResetYes = document.getElementById('btn-confirm-reset-yes');
 
 const portraitHintEl = document.getElementById('portrait-hint');
 const btnDismissHint = document.getElementById('btn-dismiss-hint');
@@ -52,7 +57,8 @@ btnReset.addEventListener('click', () => {
     if (session) {
       store.startQuizLevel(session.levelId);
     } else {
-      store.resetAllQuizProgress();
+      // Require confirmation before clearing saved star ratings on Quiz Hub
+      store.setConfirmResetModal(true);
     }
   }
 });
@@ -63,10 +69,22 @@ helpModalEl.addEventListener('click', (e) => {
   if (e.target === helpModalEl) store.setHelpModal(false);
 });
 
+btnConfirmResetClose.addEventListener('click', () => store.setConfirmResetModal(false));
+btnConfirmResetCancel.addEventListener('click', () => store.setConfirmResetModal(false));
+btnConfirmResetYes.addEventListener('click', () => store.resetAllQuizProgress());
+confirmResetModalEl.addEventListener('click', (e) => {
+  if (e.target === confirmResetModalEl) store.setConfirmResetModal(false);
+});
+
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && store.state.playIntent.showHelpModal) {
-    e.preventDefault();
-    store.setHelpModal(false);
+  if (e.key === 'Escape') {
+    if (store.state.playIntent.showConfirmResetModal) {
+      e.preventDefault();
+      store.setConfirmResetModal(false);
+    } else if (store.state.playIntent.showHelpModal) {
+      e.preventDefault();
+      store.setHelpModal(false);
+    }
   }
 });
 
@@ -102,6 +120,7 @@ function renderAll() {
   simWorkspaceEl.hidden = tab === 'quiz';
   quizWorkspaceEl.hidden = tab !== 'quiz';
   helpModalEl.hidden = !store.state.playIntent.showHelpModal;
+  confirmResetModalEl.hidden = !store.state.playIntent.showConfirmResetModal;
 
   if (tab === 'quiz') {
     quizView.render();
@@ -122,10 +141,8 @@ window.addEventListener('resize', () => {
   });
 });
 
-// Initial render
 updatePortraitHint();
 renderAll();
-// Sync hit-layer geometry once layout settles
 requestAnimationFrame(() => {
   simView.syncLayout();
   quizView.syncLayout();

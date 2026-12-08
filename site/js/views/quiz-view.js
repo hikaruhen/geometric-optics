@@ -1,9 +1,10 @@
 /**
  * Quiz Mode view: 3 freely accessible levels, 3 question types (Concept / Drag / Reverse),
- * instant ray-tracing reveal upon solving, hints & retries, star ratings persisted to localStorage.
+ * silent F/2F micro-snap on drag questions, two-step confirmation for progress reset,
+ * and instant 3-color principal ray reveal upon solving.
  */
 
-import { PARAM_LIMITS, clamp, traceRays } from '../physics/optics.js';
+import { PARAM_LIMITS, applyKeyPointSnap, clamp, traceRays } from '../physics/optics.js';
 import {
   ELEMENT_CHOICES,
   PROPERTY_CHOICES,
@@ -17,6 +18,7 @@ import {
 } from '../physics/quiz-engine.js';
 import { renderOpticsSvg } from '../ui/optics-svg.js';
 import { createHitLayer } from '../ui/hit-layer.js';
+import { renderRayLegend } from './sim-view.js';
 
 const TYPE_LABELS = {
   [QUIZ_TYPES.CONCEPT]: '觀念判斷題',
@@ -45,6 +47,7 @@ export function createQuizView(store) {
   const summaryEl = document.getElementById('quiz-summary');
 
   const svgEl = document.getElementById('quiz-svg');
+  const rayLegendEl = document.getElementById('quiz-ray-legend');
   const hitOverlayEl = document.getElementById('quiz-hit-layer');
   const hitLayer = createHitLayer(svgEl, hitOverlayEl);
 
@@ -53,14 +56,16 @@ export function createQuizView(store) {
     store.exitQuizLevel();
   });
 
+  // Two-step non-blocking confirmation modal prevents accidental progress wipe
   btnResetProgress.addEventListener('click', () => {
-    store.resetAllQuizProgress();
+    store.setConfirmResetModal(true);
   });
 
   function renderHub() {
     hubEl.hidden = false;
     playEl.hidden = true;
     summaryEl.hidden = true;
+    rayLegendEl.hidden = true;
     hitLayer.sync([]);
 
     const starsMap = store.state.progress.starsByLevel;
@@ -99,6 +104,7 @@ export function createQuizView(store) {
     hubEl.hidden = true;
     playEl.hidden = true;
     summaryEl.hidden = false;
+    rayLegendEl.hidden = true;
     hitLayer.sync([]);
 
     const level = getLevelById(session.levelId);
@@ -150,7 +156,6 @@ export function createQuizView(store) {
     const signedF = getSignedFocalForQuestion(question);
     const imageResult = evaluateQuestionPhysics(question, currentObjX);
 
-    // Determine what layers are visible before vs after solving
     const showElement = question.type !== QUIZ_TYPES.REVERSE || ans.revealed;
     const showRays = ans.revealed;
     const showImage = question.type === QUIZ_TYPES.REVERSE || ans.revealed;
@@ -167,6 +172,8 @@ export function createQuizView(store) {
         })
       : [];
 
+    renderRayLegend(rayLegendEl, question.elementType, showRays);
+
     renderOpticsSvg(svgEl, {
       elementType: question.elementType,
       focalMag: question.focalMag,
@@ -176,6 +183,7 @@ export function createQuizView(store) {
       objectY: question.objectY,
       imageResult,
       rays,
+      rayMode: 'principal',
       showRays,
       showImage,
       showF: showElement,
@@ -187,10 +195,13 @@ export function createQuizView(store) {
       showHRuler: false,
       showVRuler: false,
       hideElement: !showElement,
-      snappedLabel: null,
+      snappedLabel: null, // Never show snap text in Quiz mode!
+      draggableObject: question.type === QUIZ_TYPES.DRAG && !ans.solved,
+      draggableHeight: false,
+      draggableFocus: false,
+      poeHidden: false,
     });
 
-    // Hit layer: draggable object ONLY during unsolved drag questions
     if (question.type === QUIZ_TYPES.DRAG && !ans.solved) {
       hitLayer.sync([
         {
@@ -200,17 +211,25 @@ export function createQuizView(store) {
           wWidth: 52,
           wHeight: Math.max(48, Math.abs(question.objectY) + 14),
           zIndex: 5,
-          cursor: 'grab',
-          label: '拖曳物體到正確位置',
+          cursor: 'ew-resize',
+          label: '水平拖曳物體到正確位置',
           enabled: true,
           getSnapshot: () => ({ dragObjectX: ans.dragObjectX }),
           onDrag: (curWorld, delta, snap) => {
-            const nextX = clamp(
+            const rawX = clamp(
               snap.dragObjectX + delta.dx,
               -PARAM_LIMITS.objectDist.max,
               -PARAM_LIMITS.objectDist.min,
             );
-            store.updateQuizAnswer(question.id, { dragObjectX: nextX });
+            // Silent micro-snap near F / 2F improves touch usability without spoiling text
+            const snapped = applyKeyPointSnap({
+              objectX: rawX,
+              focalMag: question.focalMag,
+              elementType: question.elementType,
+              snapEnabled: true,
+              threshold: 4.0,
+            });
+            store.updateQuizAnswer(question.id, { dragObjectX: snapped.objectX });
           },
           onCancel: (snap) => {
             if (snap) store.updateQuizAnswer(question.id, snap);
@@ -249,9 +268,11 @@ export function createQuizView(store) {
         b.textContent = c.label;
         b.addEventListener('click', () => {
           const patch = { selectedPosition: c.code };
-          // Convenience pairing for no-image while still letting student choose freely
-          if (c.code === 'infinity' && !ans.selectedProperty) {
-            patch.selectedProperty = 'no-image';
+          if (c.code === 'infinity') {
+            if (!ans.selectedProperty) patch.selectedProperty = 'no-image';
+          } else if (ans.selectedProperty === 'no-image') {
+            // Clear stale "no-image" property when switching away from "infinity"
+            patch.selectedProperty = '';
           }
           store.updateQuizAnswer(question.id, patch);
         });
@@ -301,7 +322,6 @@ export function createQuizView(store) {
       answerPanelEl.appendChild(elemSection);
     }
 
-    // Action Bar (Submit / Next)
     const actionBar = document.createElement('div');
     actionBar.className = 'quiz-action-bar';
 
@@ -356,7 +376,6 @@ export function createQuizView(store) {
 
     answerPanelEl.appendChild(actionBar);
 
-    // Feedback & Hint Banner
     if (ans.lastFeedback) {
       const fb = document.createElement('div');
       fb.className = `quiz-feedback ${ans.lastCorrect ? 'is-correct' : 'is-wrong'}`;
