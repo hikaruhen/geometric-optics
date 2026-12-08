@@ -86,11 +86,11 @@ export function renderRayLegend(legendEl, elementType, visible) {
   }
 }
 
-export function createSimView(store) {
+export function createSimView(store, sharedHitLayer = null) {
   const svgEl = document.getElementById('sim-svg');
   const rayLegendEl = document.getElementById('sim-ray-legend');
   const hitOverlayEl = document.getElementById('sim-hit-layer');
-  const hitLayer = createHitLayer(svgEl, hitOverlayEl);
+  const hitLayer = sharedHitLayer || createHitLayer(svgEl, hitOverlayEl);
 
   const cardImgPosEl = document.getElementById('card-img-pos');
   const cardImgPropEl = document.getElementById('card-img-prop');
@@ -123,14 +123,8 @@ export function createSimView(store) {
   let lastControlsSignature = '';
 
   function currentBenchKey() {
-    return store.state.config.activeTab === 'mirror' ? 'mirror' : 'lens';
+    return store.state.config.activeUnit === 'mirror' ? 'mirror' : 'lens';
   }
-
-  btnToggleInfo.addEventListener('click', () => {
-    const key = currentBenchKey();
-    const bench = store.state.config[key];
-    store.updateBench(key, { showInfoCard: !bench.showInfoCard });
-  });
 
   btnSnapToggle.addEventListener('click', () => {
     const key = currentBenchKey();
@@ -712,11 +706,9 @@ export function createSimView(store) {
   }
 
   function render() {
-    const tab = store.state.config.activeTab;
-    if (tab !== 'lens' && tab !== 'mirror') {
-      hitLayer.cancelActiveDrag();
-      return;
-    }
+    if (store.state.config.activeMode !== 'explore') return;
+    const tab = store.state.config.activeUnit;
+    if (tab !== 'lens' && tab !== 'mirror') return;
 
     const bench = store.state.config[tab];
     const params = computeOpticalParams(bench);
@@ -831,7 +823,10 @@ export function createSimView(store) {
   }
 
   function syncLayout() {
-    if (store.state.config.activeTab === 'lens' || store.state.config.activeTab === 'mirror') {
+    if (
+      store.state.config.activeMode === 'explore' &&
+      (store.state.config.activeUnit === 'lens' || store.state.config.activeUnit === 'mirror')
+    ) {
       const key = currentBenchKey();
       const bench = store.state.config[key];
       const params = computeOpticalParams(bench);

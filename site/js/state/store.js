@@ -1,73 +1,154 @@
 /**
- * Single source of truth state store with 4-layer separation:
- *   1. config     : experiment setup & view toggles (lens bench, mirror bench, active tab)
- *   2. progress   : quiz challenge state & localStorage-persisted star ratings
- *   3. playIntent : static/paused intent & modal states (never auto-plays or wipes progress)
- *   4. ephemeral  : transient drag state, snap indicator, selection
+ * Single source of truth state store with 4-layer separation (v2.0 — 6 Optics Units + 5-Level Quiz):
+ *   1. config     : activeMode ('explore'|'quiz'), activeUnit (6 units), per-unit experiment configs
+ *   2. progress   : 5-level quiz session & localStorage-persisted star ratings
+ *   3. playIntent : static/paused intent & floating panels/modals
+ *   4. ephemeral  : transient drag state & snap badge
  */
 
 import { ELEMENT_TYPES, PARAM_LIMITS, clamp } from '../physics/optics.js';
+import { HOLE_SHAPES, PINHOLE_LIMITS } from '../physics/pinhole.js';
+import { REFRACTION_LIMITS } from '../physics/refraction.js';
+import { PRISM_SHAPES } from '../physics/prism.js';
 import { QUIZ_LEVELS, QUIZ_TYPES, computeStars } from '../physics/quiz-engine.js';
 
 const STORAGE_KEY = 'geometric-optics-quiz-progress-v1';
 
-export function createDefaultBenchConfig(mode) {
-  if (mode === 'mirror') {
-    return {
-      elementType: ELEMENT_TYPES.CONCAVE_MIRROR,
-      objectKind: 'candle',
-      controlMode: 'direct',
-      focalLengthMag: 80,
-      radiusOfCurvature: PARAM_LIMITS.mirrorRadius.default,
-      refractiveIndex: PARAM_LIMITS.refractiveIndex.default,
-      diameter: PARAM_LIMITS.diameter.default,
-      objectX: -195,
-      objectY: 44,
-      secondPointEnabled: false,
-      secondPointX: -150,
-      secondPointY: 34,
-      screenX: 160,
-      rayMode: 'principal',
-      showF: true,
-      show2F: true,
-      showVirtualImage: true,
-      showLabels: true,
-      showGuides: false,
-      showHRuler: false,
-      showVRuler: false,
-      hRulerPos: { x: -200, y: -120 },
-      vRulerPos: { x: -265, y: 0 },
-      snapEnabled: true,
-      showInfoCard: true,
-    };
+export const UNIT_CATALOG = Object.freeze([
+  { id: 'pinhole', name: '針孔成像', short: '針孔成像', desc: '直線傳播、上下左右相反、孔徑與雙孔' },
+  { id: 'mirror', name: '面鏡', short: '面鏡', desc: '凹面鏡、凸面鏡與平面鏡反射成像' },
+  { id: 'refraction', name: '光的折射', short: '光的折射', desc: '司乃耳定律、全反射、波前與水中視深' },
+  { id: 'lens', name: '透鏡', short: '透鏡', desc: '凸透鏡與凹透鏡成像、三色主光線與紙屏' },
+  { id: 'prism', name: '三稜鏡與色散', short: '色散', desc: '白光七色色散、雙稜鏡合光與單色光' },
+  { id: 'color', name: '光與顏色', short: '光與顏色', desc: 'RGB 三原色混色、濾光片與紅花綠葉' },
+]);
+
+export function createDefaultBenchConfig(unitId) {
+  switch (unitId) {
+    case 'mirror':
+      return {
+        elementType: ELEMENT_TYPES.CONCAVE_MIRROR,
+        objectKind: 'candle',
+        controlMode: 'direct',
+        focalLengthMag: 80,
+        radiusOfCurvature: PARAM_LIMITS.mirrorRadius.default,
+        refractiveIndex: PARAM_LIMITS.refractiveIndex.default,
+        diameter: PARAM_LIMITS.diameter.default,
+        objectX: -195,
+        objectY: 44,
+        secondPointEnabled: false,
+        secondPointX: -150,
+        secondPointY: 34,
+        screenX: 160,
+        rayMode: 'principal',
+        showF: true,
+        show2F: true,
+        showVirtualImage: true,
+        showLabels: true,
+        showGuides: false,
+        showHRuler: false,
+        showVRuler: false,
+        hRulerPos: { x: -200, y: -120 },
+        vRulerPos: { x: -265, y: 0 },
+        snapEnabled: true,
+        showInfoCard: true,
+      };
+    case 'pinhole':
+      return {
+        objectKind: 'f-letter',
+        objectX: PINHOLE_LIMITS.objectX.default,
+        pinholeX: PINHOLE_LIMITS.pinholeX.default,
+        screenX: PINHOLE_LIMITS.screenX.default,
+        objectHeight: PINHOLE_LIMITS.objectHeight.default,
+        apertureD: PINHOLE_LIMITS.apertureD.default,
+        holeShape: HOLE_SHAPES.CIRCLE,
+        holeMode: 'single',
+        showTriangles: false,
+        showHRuler: false,
+        showVRuler: false,
+        hRulerPos: { x: -200, y: -122 },
+        vRulerPos: { x: -265, y: 0 },
+        showInfoCard: true,
+      };
+    case 'refraction':
+      return {
+        subMode: 'interface', // 'interface' | 'apparent-depth'
+        n1: 1.0,
+        n2: 1.33,
+        incidentDeg: REFRACTION_LIMITS.incidentDeg.default,
+        viewMode: 'ray', // 'ray' | 'wave'
+        showNormal: true,
+        showAngles: true,
+        showSpeed: true,
+        showIntensity: true,
+        showProtractor: false,
+        protractorPos: { x: 0, y: 0 },
+        fishX: REFRACTION_LIMITS.fishX.default,
+        fishDepth: REFRACTION_LIMITS.fishDepth.default,
+        eyeX: REFRACTION_LIMITS.eyeX.default,
+        eyeHeight: REFRACTION_LIMITS.eyeHeight.default,
+        showInfoCard: true,
+      };
+    case 'prism':
+      return {
+        shape: PRISM_SHAPES.PRISM,
+        lightMode: 'white', // 'white' | 'mono' | 'five'
+        wavelengthNm: 530,
+        materialId: 'glass',
+        customN: 1.52,
+        laserY: -20,
+        laserAngleDeg: 16,
+        block1: { cx: -20, cy: 36, angleDeg: 0 },
+        block2: { cx: 55, cy: -18, angleDeg: 180 },
+        showScreen: true,
+        showNormals: false,
+        showInternalRefl: false,
+        showInfoCard: true,
+      };
+    case 'color':
+      return {
+        subMode: 'mix', // 'mix' | 'filter'
+        spotR: { x: -46, y: 26, intensity: 1 },
+        spotG: { x: 46, y: 26, intensity: 1 },
+        spotB: { x: 0, y: -38, intensity: 1 },
+        lightId: 'white',
+        filter1Id: 'none',
+        filter2Enabled: false,
+        filter2Id: 'none',
+        objectMode: 'flower', // 'flower' | 'card'
+        cardColorId: 'red',
+        showInfoCard: true,
+      };
+    case 'lens':
+    default:
+      return {
+        elementType: ELEMENT_TYPES.CONVEX_LENS,
+        objectKind: 'candle',
+        controlMode: 'direct',
+        focalLengthMag: 80,
+        radiusOfCurvature: PARAM_LIMITS.lensRadius.default,
+        refractiveIndex: PARAM_LIMITS.refractiveIndex.default,
+        diameter: PARAM_LIMITS.diameter.default,
+        objectX: -195,
+        objectY: 44,
+        secondPointEnabled: false,
+        secondPointX: -150,
+        secondPointY: 34,
+        screenX: 145,
+        rayMode: 'principal',
+        showF: true,
+        show2F: true,
+        showVirtualImage: true,
+        showLabels: true,
+        showGuides: false,
+        showHRuler: false,
+        showVRuler: false,
+        hRulerPos: { x: -200, y: -120 },
+        vRulerPos: { x: -265, y: 0 },
+        snapEnabled: true,
+        showInfoCard: true,
+      };
   }
-  return {
-    elementType: ELEMENT_TYPES.CONVEX_LENS,
-    objectKind: 'candle',
-    controlMode: 'direct',
-    focalLengthMag: 80,
-    radiusOfCurvature: PARAM_LIMITS.lensRadius.default,
-    refractiveIndex: PARAM_LIMITS.refractiveIndex.default,
-    diameter: PARAM_LIMITS.diameter.default,
-    objectX: -195,
-    objectY: 44,
-    secondPointEnabled: false,
-    secondPointX: -150,
-    secondPointY: 34,
-    screenX: 145,
-    rayMode: 'principal',
-    showF: true,
-    show2F: true,
-    showVirtualImage: true,
-    showLabels: true,
-    showGuides: false,
-    showHRuler: false,
-    showVRuler: false,
-    hRulerPos: { x: -200, y: -120 },
-    vRulerPos: { x: -265, y: 0 },
-    snapEnabled: true,
-    showInfoCard: true,
-  };
 }
 
 function loadSavedStars() {
@@ -100,7 +181,9 @@ function createLevelSession(levelId) {
       selectedPosition: '',
       selectedProperty: '',
       selectedElement: '',
-      dragObjectX: q.type === QUIZ_TYPES.DRAG ? q.initialObjectX : q.objectX,
+      selectedChoice: '',
+      dragObjectX: q.type === QUIZ_TYPES.DRAG ? q.initialObjectX : q.objectX ?? -180,
+      pinholeScreenX: q.type === QUIZ_TYPES.PINHOLE_DRAG ? q.sceneSpec.initialScreenX : 140,
       lastFeedback: '',
       lastCorrect: null,
       showHint: false,
@@ -119,9 +202,15 @@ function createLevelSession(levelId) {
 export function createStore() {
   const state = {
     config: {
-      activeTab: 'lens', // 'lens' | 'mirror' | 'quiz'
+      activeMode: 'explore', // 'explore' | 'quiz'
+      activeUnit: 'lens', // 'pinhole' | 'mirror' | 'refraction' | 'lens' | 'prism' | 'color'
+      activeTab: 'lens', // Compatibility mirror: equals 'quiz' when in quiz mode, else activeUnit
       lens: createDefaultBenchConfig('lens'),
       mirror: createDefaultBenchConfig('mirror'),
+      pinhole: createDefaultBenchConfig('pinhole'),
+      refraction: createDefaultBenchConfig('refraction'),
+      prism: createDefaultBenchConfig('prism'),
+      color: createDefaultBenchConfig('color'),
     },
     progress: {
       starsByLevel: loadSavedStars(),
@@ -132,6 +221,7 @@ export function createStore() {
       showHelpModal: false,
       showConfirmResetModal: false,
       showSettingsDrawer: false,
+      showUnitMenu: false,
     },
     ephemeral: {
       draggingId: null,
@@ -143,6 +233,8 @@ export function createStore() {
   const listeners = new Set();
 
   function notify() {
+    state.config.activeTab =
+      state.config.activeMode === 'quiz' ? 'quiz' : state.config.activeUnit;
     for (const fn of listeners) {
       fn(state);
     }
@@ -153,60 +245,96 @@ export function createStore() {
     return () => listeners.delete(fn);
   }
 
-  function getActiveBench() {
-    return state.config.activeTab === 'mirror' ? state.config.mirror : state.config.lens;
-  }
-
-  function setTab(tab) {
-    if (!['lens', 'mirror', 'quiz'].includes(tab)) return;
-    if (state.config.activeTab === tab) return;
-    state.config.activeTab = tab;
+  function setMode(mode) {
+    if (mode !== 'explore' && mode !== 'quiz') return;
+    state.config.activeMode = mode;
     state.ephemeral.draggingId = null;
     state.ephemeral.snappedLabel = null;
-    state.ephemeral.selectedTargetId = null;
-    state.playIntent.showConfirmResetModal = false;
     state.playIntent.showSettingsDrawer = false;
+    state.playIntent.showUnitMenu = false;
+    state.playIntent.showConfirmResetModal = false;
     notify();
   }
 
-  function updateBench(benchKey, patch) {
-    const bench = state.config[benchKey];
+  function setUnit(unitId) {
+    if (!UNIT_CATALOG.some((u) => u.id === unitId)) return;
+    state.config.activeUnit = unitId;
+    state.config.activeMode = 'explore';
+    state.ephemeral.draggingId = null;
+    state.ephemeral.snappedLabel = null;
+    state.playIntent.showSettingsDrawer = false;
+    state.playIntent.showUnitMenu = false;
+    notify();
+  }
+
+  // Backward-compatible tab helper
+  function setTab(tab) {
+    if (tab === 'quiz') {
+      setMode('quiz');
+    } else {
+      setUnit(tab);
+    }
+  }
+
+  function updateBench(unitKey, patch) {
+    const bench = state.config[unitKey];
     if (!bench) return;
     Object.assign(bench, patch);
 
-    // Prevent upside-down candle/penguin/lamp when switching away from an inverted arrow
-    if ('objectKind' in patch && patch.objectKind !== 'arrow' && bench.objectY < 18) {
-      bench.objectY = clamp(Math.abs(bench.objectY), 18, PARAM_LIMITS.objectHeight.max);
-    }
-
-    // Keep radiusOfCurvature and focalLengthMag synchronized when switching controlMode
-    if ('controlMode' in patch) {
-      const n = bench.refractiveIndex;
-      if (patch.controlMode === 'indirect') {
-        const limits = benchKey === 'lens' ? PARAM_LIMITS.lensRadius : PARAM_LIMITS.mirrorRadius;
-        const targetR =
-          benchKey === 'lens' ? 2 * (n - 1) * bench.focalLengthMag : 2 * bench.focalLengthMag;
-        bench.radiusOfCurvature = clamp(Math.round(targetR), limits.min, limits.max);
-      } else {
-        const targetF =
-          benchKey === 'lens'
-            ? bench.radiusOfCurvature / (2 * (n - 1))
-            : bench.radiusOfCurvature / 2;
-        bench.focalLengthMag = clamp(
-          Math.round(targetF),
-          PARAM_LIMITS.focalMag.min,
-          PARAM_LIMITS.focalMag.max,
-        );
+    if (unitKey === 'lens' || unitKey === 'mirror') {
+      if ('objectKind' in patch && patch.objectKind !== 'arrow' && bench.objectY < 18) {
+        bench.objectY = clamp(Math.abs(bench.objectY), 18, PARAM_LIMITS.objectHeight.max);
+      }
+      if ('controlMode' in patch) {
+        const n = bench.refractiveIndex;
+        if (patch.controlMode === 'indirect') {
+          const limits = unitKey === 'lens' ? PARAM_LIMITS.lensRadius : PARAM_LIMITS.mirrorRadius;
+          const targetR =
+            unitKey === 'lens' ? 2 * (n - 1) * bench.focalLengthMag : 2 * bench.focalLengthMag;
+          bench.radiusOfCurvature = clamp(Math.round(targetR), limits.min, limits.max);
+        } else {
+          const targetF =
+            unitKey === 'lens'
+              ? bench.radiusOfCurvature / (2 * (n - 1))
+              : bench.radiusOfCurvature / 2;
+          bench.focalLengthMag = clamp(
+            Math.round(targetF),
+            PARAM_LIMITS.focalMag.min,
+            PARAM_LIMITS.focalMag.max,
+          );
+        }
       }
     }
+
+    // Align Prism defaults cleanly when switching shape
+    if (unitKey === 'prism' && 'shape' in patch) {
+      if (patch.shape === PRISM_SHAPES.DOUBLE_PRISM) {
+        bench.laserY = -22;
+        bench.laserAngleDeg = 12;
+        bench.block1 = { cx: -75, cy: 0, angleDeg: 0 };
+        bench.block2 = { cx: 55, cy: -18, angleDeg: 180 };
+      } else if (patch.shape === PRISM_SHAPES.PRISM) {
+        bench.laserY = -20;
+        bench.laserAngleDeg = 16;
+        bench.block1 = { cx: -20, cy: 36, angleDeg: 0 };
+      } else if (patch.shape === PRISM_SHAPES.RECT) {
+        bench.laserY = 30;
+        bench.laserAngleDeg = -18;
+        bench.block1 = { cx: 0, cy: 0, angleDeg: 0 };
+      } else if (patch.shape === PRISM_SHAPES.SEMICIRCLE) {
+        bench.laserY = 42;
+        bench.laserAngleDeg = -18;
+        bench.block1 = { cx: -10, cy: 0, angleDeg: 0 };
+      }
+    }
+
     notify();
   }
 
-  function resetBench(benchKey) {
-    state.config[benchKey] = createDefaultBenchConfig(benchKey);
+  function resetBench(unitKey) {
+    state.config[unitKey] = createDefaultBenchConfig(unitKey);
     state.ephemeral.draggingId = null;
     state.ephemeral.snappedLabel = null;
-    state.ephemeral.selectedTargetId = null;
     notify();
   }
 
@@ -227,6 +355,13 @@ export function createStore() {
 
   function setSettingsDrawer(open) {
     state.playIntent.showSettingsDrawer = Boolean(open);
+    if (open) state.playIntent.showUnitMenu = false;
+    notify();
+  }
+
+  function setUnitMenu(open) {
+    state.playIntent.showUnitMenu = Boolean(open);
+    if (open) state.playIntent.showSettingsDrawer = false;
     notify();
   }
 
@@ -307,7 +442,8 @@ export function createStore() {
   return {
     state,
     subscribe,
-    getActiveBench,
+    setMode,
+    setUnit,
     setTab,
     updateBench,
     resetBench,
@@ -315,6 +451,7 @@ export function createStore() {
     setHelpModal,
     setConfirmResetModal,
     setSettingsDrawer,
+    setUnitMenu,
     startQuizLevel,
     exitQuizLevel,
     updateQuizAnswer,

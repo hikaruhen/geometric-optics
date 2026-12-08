@@ -12,11 +12,14 @@ import {
   computeImage,
   isLensElement,
 } from './optics.js';
+import { computePinholeState } from './pinhole.js';
 
 export const QUIZ_TYPES = Object.freeze({
   CONCEPT: 'concept',
   DRAG: 'drag',
   REVERSE: 'reverse',
+  CHOICE: 'choice',
+  PINHOLE_DRAG: 'pinhole-drag',
 });
 
 export const LENS_POSITION_CHOICES = Object.freeze([
@@ -307,6 +310,230 @@ export const QUIZ_LEVELS = Object.freeze([
       },
     ],
   },
+  {
+    id: 'level-4',
+    title: '關卡 4：針孔與折射',
+    subtitle: '針孔成像原理、相似三角形實作、折射偏折、全反射與水中視深',
+    badge: '針孔／折射',
+    questions: [
+      {
+        id: 'l4-q1',
+        type: QUIZ_TYPES.CHOICE,
+        domain: 'pinhole',
+        sceneSpec: {
+          objectX: -200,
+          pinholeX: -20,
+          screenX: 150,
+          objectHeight: 54,
+          apertureD: 4,
+          holeShape: 'triangle',
+          holeMode: 'single',
+          objectKind: 'f-letter',
+        },
+        prompt: '不對稱的「F」字光源透過「極小的三角形針孔」成像在紙屏上，紙屏正面會看到什麼形狀？',
+        choices: [
+          { code: 'inv-lr-f', label: '上下顛倒且左右相反的 F 字實像' },
+          { code: 'tri-spot', label: '倒立的三角形亮斑' },
+          { code: 'inv-only-f', label: '上下顛倒但左右不變的 F 字實像' },
+          { code: 'upright-f', label: '正立的 F 字虛像' },
+        ],
+        correctCode: 'inv-lr-f',
+        hint: '小孔成像的形狀取決於「物體形狀」而非孔的形狀；光線直進穿過小孔會同時上下與左右交錯。',
+      },
+      {
+        id: 'l4-q2',
+        type: QUIZ_TYPES.PINHOLE_DRAG,
+        domain: 'pinhole',
+        sceneSpec: {
+          objectX: -180,
+          pinholeX: -40, // u = 140 cm
+          initialScreenX: 30, // initial v = 70 cm (0.5x)
+          objectHeight: 52,
+          apertureD: 4,
+          holeShape: 'circle',
+          holeMode: 'single',
+          objectKind: 'candle',
+        },
+        targetMagnification: 1.0,
+        toleranceCm: 12,
+        prompt: '目前物距 u = 140 cm，請在舞台上拖曳右側「紙屏」，使針孔成像與原物「等大（1.0×）」。',
+        hint: '由相似三角形可知：放大率 = 像距 v ÷ 物距 u，想成等大實像須讓像距 v 等於物距 u（140 cm）。',
+      },
+      {
+        id: 'l4-q3',
+        type: QUIZ_TYPES.CHOICE,
+        domain: 'refraction',
+        sceneSpec: { n1: 1.0, n2: 1.33, incidentDeg: 50 },
+        prompt: '雷射光由空氣（n = 1.00）斜射進入水中（n = 1.33），折射光的速度與偏折方向如何？',
+        choices: [
+          { code: 'slower-toward', label: '光速變慢，折射光偏向法線（θ₂ < θ₁）' },
+          { code: 'slower-away', label: '光速變慢，折射光偏離法線（θ₂ > θ₁）' },
+          { code: 'faster-away', label: '光速變快，折射光偏離法線（θ₂ > θ₁）' },
+          { code: 'straight', label: '光速不變，直線前進不偏折' },
+        ],
+        correctCode: 'slower-toward',
+        hint: '水比空氣光密（折射率較大），光由快介質進入慢介質時會偏向法線。',
+      },
+      {
+        id: 'l4-q4',
+        type: QUIZ_TYPES.CHOICE,
+        domain: 'refraction',
+        sceneSpec: { n1: 1.33, n2: 1.0, incidentDeg: 35 },
+        prompt: '雷射光由水中（n = 1.33）以 35° 斜射入空氣（n = 1.00），進入空氣後光線會如何偏折？',
+        choices: [
+          { code: 'faster-away', label: '光速變快，折射光偏離法線（θ₂ > θ₁）' },
+          { code: 'faster-toward', label: '光速變快，折射光偏向法線（θ₂ < θ₁）' },
+          { code: 'tir', label: '直接發生全反射，沒有折射光' },
+          { code: 'equal', label: '折射角與入射角永遠相等' },
+        ],
+        correctCode: 'faster-away',
+        hint: '水對空氣的臨界角約為 48.8°，35° 小於臨界角，光由慢介質進入快介質會偏離法線。',
+      },
+      {
+        id: 'l4-q5',
+        type: QUIZ_TYPES.CHOICE,
+        domain: 'refraction',
+        sceneSpec: { n1: 1.5, n2: 1.0, incidentDeg: 55 },
+        prompt: '雷射光由玻璃（n = 1.50，臨界角約 41.8°）以 55° 射向空氣（n = 1.00），會發生什麼現象？',
+        choices: [
+          { code: 'tir', label: '發生全反射：無折射光，100% 反射回玻璃' },
+          { code: 'toward', label: '偏向法線折射進入空氣' },
+          { code: 'along', label: '折射光平行於玻璃內部前進' },
+          { code: 'absorb', label: '光線被交界面完全吸收' },
+        ],
+        correctCode: 'tir',
+        hint: '當光由光密介質射向光疏介質，且入射角大於臨界角時，會發生全反射。',
+      },
+      {
+        id: 'l4-q6',
+        type: QUIZ_TYPES.CHOICE,
+        domain: 'apparent-depth',
+        sceneSpec: { fishX: -105, fishDepth: 95, eyeX: 115, eyeHeight: 92, nAir: 1.0, nWater: 1.33 },
+        prompt: '在岸上斜看水中的魚時，魚的視覺位置（視深）與實際位置相比為何？',
+        choices: [
+          { code: 'shallower', label: '看起來較淺（虛像上移），若要瞄準須往更深處' },
+          { code: 'deeper', label: '看起來較深（虛像下移），若要瞄準須往較淺處' },
+          { code: 'same', label: '深度完全不變，看到的即為實際位置' },
+          { code: 'inverted', label: '會看到上下顛倒的實像魚' },
+        ],
+        correctCode: 'shallower',
+        hint: '魚發出的光由水射入空氣會「偏離法線」，人眼逆向延長折射光所看到的虛像位置會上移變淺。',
+      },
+    ],
+  },
+  {
+    id: 'level-5',
+    title: '關卡 5：色散與光色',
+    subtitle: '三稜鏡色散、單色光、光三原色混色與濾光片／紅花綠葉應用',
+    badge: '色散／光色',
+    questions: [
+      {
+        id: 'l5-q1',
+        type: QUIZ_TYPES.CHOICE,
+        domain: 'prism',
+        sceneSpec: {
+          shape: 'prism',
+          lightMode: 'white',
+          materialId: 'glass',
+          laserY: -20,
+          laserAngleDeg: 16,
+          block1: { cx: -20, cy: 36, angleDeg: 0 },
+        },
+        prompt: '白光通過玻璃三稜鏡發生色散，紅光與紫光在玻璃中的速率與偏折程度比較為何？',
+        choices: [
+          { code: 'red-fast-less', label: '紅光速率較快、偏折最小；紫光速率較慢、偏折最大' },
+          { code: 'red-slow-more', label: '紅光速率較慢、偏折最大；紫光速率較快、偏折最小' },
+          { code: 'same-speed', label: '兩者速率相同，只有顏色不同' },
+          { code: 'no-bend', label: '白光經三稜鏡不會偏折，只會染色' },
+        ],
+        correctCode: 'red-fast-less',
+        hint: '紫光在玻璃中的折射率最大、速率最慢，因此經兩次折射後的總偏折角最大；紅光相反。',
+      },
+      {
+        id: 'l5-q2',
+        type: QUIZ_TYPES.CHOICE,
+        domain: 'prism',
+        sceneSpec: {
+          shape: 'prism',
+          lightMode: 'mono',
+          wavelengthNm: 530,
+          materialId: 'glass',
+          laserY: -20,
+          laserAngleDeg: 16,
+          block1: { cx: -20, cy: 36, angleDeg: 0 },
+        },
+        prompt: '若將單一波長的「綠色雷射光（530nm）」射入三稜鏡，通過後會呈現什麼結果？',
+        choices: [
+          { code: 'bend-only', label: '會發生折射偏折，但不會色散成七色光' },
+          { code: 'disperse', label: '仍會色散展開成紅橙黃綠藍靛紫' },
+          { code: 'straight', label: '完全不偏折、直線穿過三稜鏡' },
+          { code: 'disappear', label: '綠光會被三稜鏡完全吸收' },
+        ],
+        correctCode: 'bend-only',
+        hint: '色散是因為白光由多種色光混合而成；單色光只含單一波長，只會偏折不會再分解出其他色光。',
+      },
+      {
+        id: 'l5-q3',
+        type: QUIZ_TYPES.CHOICE,
+        domain: 'color-mix',
+        sceneSpec: { r: 1, g: 1, b: 0 },
+        prompt: '將等強度的「紅光（R）」與「綠光（G）」同時投射於白色幕布重疊，會混合成什麼色光？',
+        choices: [
+          { code: 'yellow', label: '黃光（R + G）' },
+          { code: 'cyan', label: '青光（G + B）' },
+          { code: 'magenta', label: '洋紅光（R + B）' },
+          { code: 'black', label: '黑色（互相抵消）' },
+        ],
+        correctCode: 'yellow',
+        hint: '光的三原色為紅、綠、藍（加法混色）：紅＋綠＝黃、綠＋藍＝青、紅＋藍＝洋紅、三色等量＝白。',
+      },
+      {
+        id: 'l5-q4',
+        type: QUIZ_TYPES.CHOICE,
+        domain: 'color-filter',
+        sceneSpec: { lightId: 'white', filter1Id: 'red', filter2Enabled: true, filter2Id: 'green', objectMode: 'card', cardColorId: 'white' },
+        prompt: '白光依序通過「紅濾光片」與「綠濾光片」兩片玻璃紙後，會有色光通過嗎？',
+        choices: [
+          { code: 'black', label: '完全無光通過（呈黑色）' },
+          { code: 'yellow', label: '會透出黃光' },
+          { code: 'green', label: '只會透出綠光' },
+          { code: 'white', label: '白光不受影響全部通過' },
+        ],
+        correctCode: 'black',
+        hint: '紅濾光片只讓紅光（R）通過；接著紅光碰到只讓綠光（G）通過的綠濾光片會全數被吸收。',
+      },
+      {
+        id: 'l5-q5',
+        type: QUIZ_TYPES.CHOICE,
+        domain: 'color-filter',
+        sceneSpec: { lightId: 'green', filter1Id: 'none', filter2Enabled: false, filter2Id: 'none', objectMode: 'flower' },
+        prompt: '在純「綠光（G）」照射下，白底上的「紅花綠葉」人眼分別會看到什麼顏色？',
+        choices: [
+          { code: 'black-green-green', label: '黑花、綠葉、綠底' },
+          { code: 'red-green-white', label: '紅花、綠葉、白底' },
+          { code: 'yellow-green-green', label: '黃花、綠葉、綠底' },
+          { code: 'black-black-green', label: '黑花、黑葉、綠底' },
+        ],
+        correctCode: 'black-green-green',
+        hint: '紅花只反射紅光、會吸收綠光，故呈現黑色；綠葉與白底皆能反射綠光，故呈現綠色。',
+      },
+      {
+        id: 'l5-q6',
+        type: QUIZ_TYPES.CHOICE,
+        domain: 'color-filter',
+        sceneSpec: { lightId: 'yellow', filter1Id: 'none', filter2Enabled: false, filter2Id: 'none', objectMode: 'flower' },
+        prompt: '在「黃光（紅＋綠，RG）」照射下，白底上的「紅花綠葉」人眼分別會看到什麼顏色？',
+        choices: [
+          { code: 'red-green-yellow', label: '紅花、綠葉、黃底' },
+          { code: 'black-green-yellow', label: '黑花、綠葉、黃底' },
+          { code: 'yellow-yellow-yellow', label: '黃花、黃葉、黃底' },
+          { code: 'red-black-white', label: '紅花、黑葉、白底' },
+        ],
+        correctCode: 'red-green-yellow',
+        hint: '黃光同時含有紅光（R）與綠光（G）：紅花反射 R 呈紅色、綠葉反射 G 呈綠色、白底反射 RG 呈黃色。',
+      },
+    ],
+  },
 ]);
 
 export function getLevelById(levelId) {
@@ -428,6 +655,42 @@ export function gradeQuestion(question, submission) {
       isCorrect,
       expectedElementType: question.elementType,
       actualResult: actual,
+      feedback,
+    };
+  }
+
+  if (question.type === QUIZ_TYPES.CHOICE) {
+    const isCorrect = submission?.choiceCode === question.correctCode;
+    const correctChoice = question.choices.find((c) => c.code === question.correctCode);
+    const feedback = isCorrect
+      ? `答對了！${correctChoice ? `正確結論為「${correctChoice.label}」，` : ''}已於舞台展開完整光路與現象驗證。`
+      : '尚未正確，請先參考提示再重新思考光線行為！';
+    return {
+      isCorrect,
+      expectedChoiceCode: question.correctCode,
+      feedback,
+    };
+  }
+
+  if (question.type === QUIZ_TYPES.PINHOLE_DRAG) {
+    const submittedScreenX = submission?.screenX;
+    if (typeof submittedScreenX !== 'number' || !Number.isFinite(submittedScreenX)) {
+      return { isCorrect: false, feedback: '請先拖曳紙屏到目標位置再送出。' };
+    }
+    const spec = question.sceneSpec;
+    const state = computePinholeState({
+      ...spec,
+      screenX: submittedScreenX,
+    });
+    const targetV = state.u * question.targetMagnification;
+    const tol = question.toleranceCm ?? 12;
+    const isCorrect = Math.abs(state.v - targetV) <= tol;
+    const feedback = isCorrect
+      ? `完美達成！像距 v = ${Math.round(state.v)} cm，與物距 u = ${Math.round(state.u)} cm 相等（放大率 ${state.magnification.toFixed(2)}×）。`
+      : `目前像距 v = ${Math.round(state.v)} cm（放大率 ${state.magnification.toFixed(2)}×），尚未達到目標等大（v ≈ ${Math.round(targetV)} cm）。`;
+    return {
+      isCorrect,
+      pinholeState: state,
       feedback,
     };
   }

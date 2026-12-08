@@ -104,11 +104,89 @@ button:disabled {
   flex-wrap: nowrap;
 }
 
+.top-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .brand {
   display: flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
+}
+
+.unit-menu-anchor {
+  position: relative;
+}
+
+.unit-pill-btn {
+  min-height: 44px;
+  padding: 0 11px;
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.unit-pill-btn.is-open {
+  background: rgba(56, 189, 248, 0.28);
+  border-color: var(--accent-sky);
+}
+
+.unit-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(450px, calc(100vw - 16px));
+  z-index: 45;
+  background: rgba(17, 24, 39, 0.98);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62);
+  padding: 10px;
+  backdrop-filter: blur(8px);
+}
+
+.unit-popover-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.unit-card-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 10px;
+  min-height: 62px;
+  text-align: left;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid var(--border-subtle);
+}
+
+.unit-card-btn.is-active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: var(--accent-sky);
+}
+
+.unit-card-title,
+.unit-card-name {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.unit-card-desc {
+  font-size: 0.7rem;
+  color: var(--text-dim);
+  font-weight: 500;
+  line-height: 1.25;
 }
 
 .brand-dot {
@@ -421,6 +499,62 @@ button:disabled {
   border-radius: var(--radius-md);
   padding: 4px 8px;
   min-height: 54px;
+}
+
+.dock-slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.drawer-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.color-swatch-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 0.8rem;
+}
+
+.swatch-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  flex-shrink: 0;
+}
+
+.rgb-sliders-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.rgb-mini-slider {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 82px;
+  min-width: 78px;
+}
+
+.rgb-mini-slider label {
+  font-size: 0.8rem;
+  font-weight: 800;
+  min-width: 14px;
 }
 
 .dock-group {
@@ -1000,8 +1134,11 @@ button:disabled {
 
 /* Tablet Portrait & Medium Widths (e.g. iPad Portrait 768x1024) */
 @media (max-width: 960px) {
-  .core-dock {
+  .core-dock,
+  .dock-slot {
     gap: 5px;
+  }
+  .core-dock {
     padding: 4px 6px;
   }
   .seg-btn {
@@ -1028,13 +1165,14 @@ button:disabled {
     display: none;
   }
   .quiz-level-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 /* Narrower than 720px: allow clean balanced 2-row core dock wrap */
 @media (max-width: 720px) {
-  .core-dock {
+  .core-dock,
+  .dock-slot {
     flex-wrap: wrap;
     row-gap: 5px;
   }
@@ -1046,15 +1184,28 @@ button:disabled {
 
 /* Mobile Portrait (e.g. 390x844) */
 @media (max-width: 560px) {
+  .unit-popover-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .quiz-level-grid {
+    grid-template-columns: 1fr;
+  }
   .app-shell {
     padding: 3px 6px 5px;
     gap: 4px;
   }
+  .top-left {
+    gap: 5px;
+  }
   .brand h1 {
     display: none;
   }
+  .unit-pill-btn {
+    padding: 0 8px;
+    font-size: 0.82rem;
+  }
   .tab-btn {
-    min-width: 50px;
+    min-width: 48px;
     padding: 0 8px;
     font-size: 0.82rem;
   }
@@ -1130,6 +1281,13 @@ button:disabled {
   .settings-btn-text {
     display: none;
   }
+  .unit-popover {
+    position: fixed;
+    top: 52px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+  }
 }
 
 /* Mobile Landscape (e.g. 844x390): ultra-slim bars so stage >= 60%! */
@@ -1155,11 +1313,14 @@ button:disabled {
   .info-sub {
     font-size: 0.72rem;
   }
-  .core-dock {
+  .core-dock,
+  .dock-slot {
     flex-wrap: nowrap;
+    gap: 5px;
+  }
+  .core-dock {
     min-height: 46px;
     padding: 1px 6px;
-    gap: 5px;
   }
   .seg-btn {
     min-width: 44px;

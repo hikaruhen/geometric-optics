@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>幾何光學</title>
+  <title>幾何光學實驗室</title>
   <link
     rel="icon"
     type="image/svg+xml"
@@ -16,28 +16,46 @@
   <div id="app" class="app-shell">
     <!-- Single-Row Minimal Top Bar (<= 48px across all devices) -->
     <header class="top-bar">
-      <div class="brand">
-        <span class="brand-dot" aria-hidden="true"></span>
-        <h1>幾何光學</h1>
+      <div class="top-left">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h1>幾何光學</h1>
+        </div>
+        <div class="unit-menu-anchor">
+          <button
+            type="button"
+            id="btn-unit-menu"
+            class="unit-pill-btn"
+            aria-expanded="false"
+            aria-controls="unit-popover"
+            title="切換光學單元"
+          >
+            <span id="unit-pill-label">透鏡</span><span aria-hidden="true"> ▾</span>
+          </button>
+
+          <!-- Floating 6-Unit Switcher Card Grid (never squeezes stage) -->
+          <div id="unit-popover" class="unit-popover" role="menu" aria-label="光學單元選單" hidden>
+            <div class="unit-popover-grid" id="unit-popover-grid"></div>
+          </div>
+        </div>
       </div>
 
-      <nav class="tab-nav" role="tablist" aria-label="模擬模式切換">
-        <button type="button" class="tab-btn is-active" data-tab="lens" role="tab" aria-selected="true">透鏡</button>
-        <button type="button" class="tab-btn" data-tab="mirror" role="tab" aria-selected="false">面鏡</button>
-        <button type="button" class="tab-btn" data-tab="quiz" role="tab" aria-selected="false">測驗</button>
+      <nav class="tab-nav" role="tablist" aria-label="探索與測驗模式">
+        <button type="button" class="tab-btn is-active" data-mode="explore" role="tab" aria-selected="true">探索</button>
+        <button type="button" class="tab-btn" data-mode="quiz" role="tab" aria-selected="false">測驗</button>
       </nav>
 
       <div class="top-actions">
-        <button type="button" id="btn-reset" class="icon-btn" title="重設目前實驗" aria-label="重設">↺</button>
+        <button type="button" id="btn-reset" class="icon-btn" title="重設目前單元" aria-label="重設">↺</button>
         <button type="button" id="btn-help" class="icon-btn" title="操作與物理說明" aria-label="說明">?</button>
         <button type="button" id="btn-fullscreen" class="icon-btn" title="切換全螢幕" aria-label="切換全螢幕">⛶</button>
       </div>
     </header>
 
-    <!-- Exploration Mode Workspace (Lens / Mirror) -->
+    <!-- Exploration Mode Workspace (Shared across all 6 optics units) -->
     <main id="sim-workspace" class="workspace sim-workspace">
       <!-- Ultra-Compact Single-Row Info Strip (POE Ready) -->
-      <section class="info-strip" aria-label="成像即時資訊">
+      <section class="info-strip" aria-label="光學即時資訊">
         <div class="info-pills" id="info-cards">
           <div class="info-pill" id="card-obj-pos">
             <strong id="info-obj-pos" class="info-main">物：>2F</strong>
@@ -53,7 +71,7 @@
             <span id="lamp-screen-badge" class="screen-badge" hidden>已聚焦</span>
           </div>
         </div>
-        <button type="button" id="btn-toggle-info" class="toggle-info-btn" aria-pressed="false" title="課堂提問模式：隱藏或揭曉光路與成像">👁 提問</button>
+        <button type="button" id="btn-toggle-info" class="toggle-info-btn" aria-pressed="false" title="課堂提問模式：隱藏或揭曉結果與光路">👁 提問</button>
       </section>
 
       <!-- Maximized Dark Optical Bench Stage -->
@@ -64,78 +82,91 @@
           viewBox="-320 -165 640 330"
           preserveAspectRatio="xMidYMid meet"
           role="img"
-          aria-label="幾何光學光路示意圖"
+          aria-label="光學實驗光路示意圖"
         ></svg>
         <div id="sim-ray-legend" class="ray-legend" aria-hidden="true" hidden></div>
         <div id="sim-hit-layer" class="hit-layer"></div>
-        <!-- Floating Quick-Jump Pill Row at Stage Bottom Edge -->
+        <!-- Floating Quick-Jump Pill Row (Lens / Mirror) -->
         <div id="quick-jump-group" class="quick-jump-float" aria-label="快速定位"></div>
       </section>
 
       <!-- Bottom Single-Row Core Dock + Floating Settings Drawer -->
       <div class="dock-wrapper">
         <section id="core-dock" class="core-dock" aria-label="核心光學控制">
-          <div id="element-selector" class="dock-group" role="group" aria-label="光學元件"></div>
-          <div id="object-selector" class="dock-group" role="group" aria-label="物體種類"></div>
-          <div id="core-slider-box" class="core-slider-box">
-            <label for="core-slider" id="core-slider-label" class="core-slider-label">f</label>
-            <input id="core-slider" class="slider-input" type="range" min="40" max="115" step="1" value="80" aria-label="焦距調整" />
-            <span id="core-slider-val" class="core-slider-val">80cm</span>
+          <!-- Preserved v1.2 Lens/Mirror Dock Slot -->
+          <div id="lens-mirror-dock" class="dock-slot">
+            <div id="element-selector" class="dock-group" role="group" aria-label="光學元件"></div>
+            <div id="object-selector" class="dock-group" role="group" aria-label="物體種類"></div>
+            <div id="core-slider-box" class="core-slider-box">
+              <label for="core-slider" id="core-slider-label" class="core-slider-label">f</label>
+              <input id="core-slider" class="slider-input" type="range" min="40" max="115" step="1" value="80" aria-label="焦距調整" />
+              <span id="core-slider-val" class="core-slider-val">80cm</span>
+            </div>
+            <div id="ray-selector" class="dock-group ray-group" role="group" aria-label="光線模式">
+              <button type="button" class="seg-btn ray-btn" data-ray="principal" title="主光線" aria-label="主光線">主</button>
+              <button type="button" class="seg-btn ray-btn" data-ray="marginal" title="邊緣光線" aria-label="邊緣光線">邊</button>
+              <button type="button" class="seg-btn ray-btn" data-ray="many" title="多道光線" aria-label="多道光線">多</button>
+              <button type="button" class="seg-btn ray-btn" data-ray="none" title="無光線" aria-label="無光線">無</button>
+            </div>
           </div>
-          <div id="ray-selector" class="dock-group ray-group" role="group" aria-label="光線模式">
-            <button type="button" class="seg-btn ray-btn" data-ray="principal" title="主光線" aria-label="主光線">主</button>
-            <button type="button" class="seg-btn ray-btn" data-ray="marginal" title="邊緣光線" aria-label="邊緣光線">邊</button>
-            <button type="button" class="seg-btn ray-btn" data-ray="many" title="多道光線" aria-label="多道光線">多</button>
-            <button type="button" class="seg-btn ray-btn" data-ray="none" title="無光線" aria-label="無光線">無</button>
-          </div>
-          <button type="button" id="btn-settings" class="settings-btn" aria-expanded="false" aria-controls="settings-drawer" title="展開進階設定、圖層與量測工具">
+
+          <!-- Dynamic Core Dock Slot for Pinhole / Refraction / Prism / Color -->
+          <div id="extra-dock" class="dock-slot" hidden></div>
+
+          <button type="button" id="btn-settings" class="settings-btn" aria-expanded="false" aria-controls="settings-drawer" title="展開進階設定與輔助工具">
             <span aria-hidden="true">⚙</span><span class="settings-btn-text"> 設定</span>
           </button>
         </section>
 
-        <!-- Floating Settings Drawer (never squeezes or shifts the stage) -->
+        <!-- Floating Settings Drawer (never squeezes or shifts stage) -->
         <aside id="settings-drawer" class="settings-drawer" role="dialog" aria-label="進階光學設定" hidden>
           <div class="drawer-header">
             <span class="drawer-title">進階設定</span>
             <button type="button" id="btn-close-settings" class="icon-btn" aria-label="關閉設定">✕</button>
           </div>
 
-          <div class="drawer-section">
-            <div class="drawer-row-head">
-              <span class="drawer-label">進階參數</span>
-              <div id="param-mode-toggle" class="mini-seg">
-                <button type="button" class="mini-seg-btn is-active" data-param-mode="direct">直接焦距</button>
-                <button type="button" id="btn-indirect-mode" class="mini-seg-btn" data-param-mode="indirect">曲率與折射率</button>
+          <!-- Preserved v1.2 Lens/Mirror Drawer Slot -->
+          <div id="lens-mirror-drawer" class="drawer-slot">
+            <div class="drawer-section">
+              <div class="drawer-row-head">
+                <span class="drawer-label">進階參數</span>
+                <div id="param-mode-toggle" class="mini-seg">
+                  <button type="button" class="mini-seg-btn is-active" data-param-mode="direct">直接焦距</button>
+                  <button type="button" id="btn-indirect-mode" class="mini-seg-btn" data-param-mode="indirect">曲率與折射率</button>
+                </div>
+              </div>
+              <div id="drawer-sliders" class="slider-stack"></div>
+            </div>
+
+            <div class="drawer-section">
+              <span class="drawer-label">顯示圖層</span>
+              <div id="layer-toggles" class="chip-wrap"></div>
+            </div>
+
+            <div class="drawer-section">
+              <span class="drawer-label">輔助工具</span>
+              <div class="chip-wrap">
+                <button type="button" id="btn-snap-toggle" class="chip-btn is-active" aria-pressed="true">吸附 F/2F</button>
+                <button type="button" id="btn-hruler" class="chip-btn" aria-pressed="false">水平尺</button>
+                <button type="button" id="btn-vruler" class="chip-btn" aria-pressed="false">垂直尺</button>
               </div>
             </div>
-            <div id="drawer-sliders" class="slider-stack"></div>
           </div>
 
-          <div class="drawer-section">
-            <span class="drawer-label">顯示圖層</span>
-            <div id="layer-toggles" class="chip-wrap"></div>
-          </div>
-
-          <div class="drawer-section">
-            <span class="drawer-label">輔助工具</span>
-            <div class="chip-wrap">
-              <button type="button" id="btn-snap-toggle" class="chip-btn is-active" aria-pressed="true">吸附 F/2F</button>
-              <button type="button" id="btn-hruler" class="chip-btn" aria-pressed="false">水平尺</button>
-              <button type="button" id="btn-vruler" class="chip-btn" aria-pressed="false">垂直尺</button>
-            </div>
-          </div>
+          <!-- Dynamic Drawer Slot for Pinhole / Refraction / Prism / Color -->
+          <div id="extra-drawer" class="drawer-slot" hidden></div>
         </aside>
       </div>
     </main>
 
-    <!-- Quiz Mode Workspace -->
+    <!-- Quiz Mode Workspace (5 Levels) -->
     <main id="quiz-workspace" class="workspace quiz-workspace" hidden>
       <!-- Level Selection Hub -->
       <section id="quiz-hub" class="quiz-hub">
         <div class="quiz-hub-header">
           <div>
-            <h2>幾何光學分關挑戰</h2>
-            <p class="quiz-hub-sub">所有關卡皆可直接點選練習；答錯附提示可重試，依首次答對率給星等。</p>
+            <h2>光學全單元分關挑戰（5 關）</h2>
+            <p class="quiz-hub-sub">所有關卡皆可直接點選練習；答錯附提示可重試，答對立即展開真實光路驗證。</p>
           </div>
           <button type="button" id="btn-reset-quiz-progress" class="danger-outline-btn">重設星等進度</button>
         </div>
@@ -175,23 +206,14 @@
       <section id="quiz-summary" class="quiz-summary" hidden></section>
     </main>
 
-    <!-- Help / Guide Modal -->
+    <!-- Context-Aware Help Modal -->
     <div id="help-modal" class="modal-backdrop" hidden>
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
         <div class="modal-header">
-          <h2 id="help-modal-title">操作說明、符號定義與光學作圖法</h2>
+          <h2 id="help-modal-title">操作說明與物理法則</h2>
           <button type="button" id="btn-close-help" class="icon-btn" aria-label="關閉說明">✕</button>
         </div>
-        <div class="modal-body">
-          <ul>
-            <li><strong>常用符號定義</strong>：<strong>p</strong>＝物距、<strong>q</strong>＝像距、<strong>f</strong>＝焦距、<strong>M</strong>＝放大率（|像高 ÷ 物高|，顯示如 0.70×）。</li>
-            <li><strong>三條主光線作圖法則</strong>：<span class="legend-inline-yellow">黃線</span>＝平行主軸→過焦點 F；<span class="legend-inline-green">綠線</span>＝過透鏡鏡心直進（面鏡射向頂點對稱反射）；<span class="legend-inline-orange">橘線</span>＝過焦點→平行主軸。超出直徑 D 的主光線改以淡虛線與理想主平面延伸線呈現。</li>
-            <li><strong>分區拖曳與焦點調整</strong>：拖曳物體底座（<code>&lt; &gt;</code>）僅<strong>水平移動</strong>（防手抖改變物高）；拖曳物體頂端<strong>藍色圓點（<code>↕</code>）</strong>專調物高；直接焦距模式可直接拖曳 <strong>F</strong> 調整焦距。</li>
-            <li><strong>進階設定（⚙）</strong>：可切換「直接焦距／曲率與折射率（面鏡為曲率半徑）」、調整直徑 D、開關圖層（焦點 F、2F、虛像、標籤、第二點、透鏡輔助線）與水平／垂直尺。</li>
-            <li><strong>課堂提問（👁 提問）</strong>：保留物體位置條件，隱藏光路、成像與像資訊卡；討論後點「👁 揭曉」展開驗證。</li>
-            <li><strong>模型邊界說明</strong>：採理想薄透鏡與近軸面鏡模型；p = F 時出射光平行不成像（顯示「—」）；不建模厚透鏡像差與色散。</li>
-          </ul>
-        </div>
+        <div id="help-modal-body" class="modal-body"></div>
       </div>
     </div>
 
