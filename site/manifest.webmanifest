@@ -1,0 +1,10 @@
+{
+  "name": "幾何光學實驗室",
+  "short_name": "幾何光學",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#070d1a",
+  "theme_color": "#0f172a",
+  "lang": "zh-TW"
+}

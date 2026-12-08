@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>幾何光學實驗室</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1120'/%3E%3Cpath d='M32 8 Q46 32 32 56 Q18 32 32 8 Z' fill='%2338bdf8' fill-opacity='0.6' stroke='%23bae6fd' stroke-width='3'/%3E%3Cline x1='8' y1='22' x2='56' y2='42' stroke='%23fde047' stroke-width='3'/%3E%3C/svg%3E"
+  />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1>幾何光學實驗室</h1>
+      </div>
+
+      <nav class="tab-nav" role="tablist" aria-label="模擬模式切換">
+        <button type="button" class="tab-btn is-active" data-tab="lens" role="tab" aria-selected="true">透鏡</button>
+        <button type="button" class="tab-btn" data-tab="mirror" role="tab" aria-selected="false">面鏡</button>
+        <button type="button" class="tab-btn" data-tab="quiz" role="tab" aria-selected="false">測驗模式</button>
+      </nav>
+
+      <div class="top-actions">
+        <button type="button" id="btn-reset" class="icon-btn" title="重設目前實驗">重設</button>
+        <button type="button" id="btn-help" class="icon-btn" title="操作與物理說明">說明</button>
+        <button type="button" id="btn-fullscreen" class="icon-btn" title="切換全螢幕">⛶ 全螢幕</button>
+      </div>
+    </header>
+
+    <!-- Portrait Orientation Soft Hint -->
+    <div id="portrait-hint" class="portrait-hint" hidden>
+      <span>建議橫向握持裝置以獲得最寬廣的光路舞台</span>
+      <button type="button" id="btn-dismiss-hint" class="mini-close-btn" aria-label="關閉橫向建議">知道了</button>
+    </div>
+
+    <!-- Exploration Mode Workspace (Lens / Mirror) -->
+    <main id="sim-workspace" class="workspace">
+      <!-- Object Position / Image Position / Properties Info Strip -->
+      <section class="info-strip" aria-label="成像即時資訊">
+        <div class="info-cards" id="info-cards">
+          <div class="info-card">
+            <span class="info-label">物體位置</span>
+            <div class="info-value-row">
+              <strong id="info-obj-pos" class="info-main">—</strong>
+              <span id="info-obj-num" class="info-sub">p = —</span>
+            </div>
+          </div>
+          <div class="info-card">
+            <span class="info-label">成像位置</span>
+            <div class="info-value-row">
+              <strong id="info-img-pos" class="info-main">—</strong>
+              <span id="info-img-num" class="info-sub">|q| = —</span>
+            </div>
+          </div>
+          <div class="info-card">
+            <span class="info-label">成像性質</span>
+            <div class="info-value-row">
+              <strong id="info-img-prop" class="info-main">—</strong>
+              <span id="info-img-mag" class="info-sub">|M| = —</span>
+            </div>
+          </div>
+        </div>
+        <div class="info-strip-actions">
+          <span id="lamp-screen-badge" class="screen-badge" hidden>紙屏狀態</span>
+          <button type="button" id="btn-toggle-info" class="toggle-info-btn" aria-pressed="true">隱藏資訊</button>
+        </div>
+      </section>
+
+      <!-- Dark Optical Bench Stage -->
+      <section class="stage-container" aria-label="光學實驗舞台">
+        <svg
+          id="sim-svg"
+          class="optics-svg"
+          viewBox="-320 -165 640 330"
+          preserveAspectRatio="xMidYMid meet"
+          role="img"
+          aria-label="幾何光學光路示意圖"
+        ></svg>
+        <div id="sim-hit-layer" class="hit-layer"></div>
+      </section>
+
+      <!-- Quick Jump & Ruler Utility Strip -->
+      <section class="bench-toolbar" aria-label="快捷位置與量測工具">
+        <div class="quick-jump-group" id="quick-jump-group">
+          <span class="toolbar-caption">快速定位：</span>
+          <button type="button" class="pill-btn" data-preset="gt2f">&gt; 2F</button>
+          <button type="button" class="pill-btn" data-preset="eq2f">= 2F</button>
+          <button type="button" class="pill-btn" data-preset="between">F ~ 2F</button>
+          <button type="button" class="pill-btn" data-preset="eqf">= F</button>
+          <button type="button" class="pill-btn" data-preset="ltf">&lt; F</button>
+        </div>
+        <div class="utility-group">
+          <button type="button" id="btn-snap-toggle" class="chip-btn is-active" aria-pressed="true">吸附 F/2F</button>
+          <button type="button" id="btn-hruler" class="chip-btn" aria-pressed="false">水平尺</button>
+          <button type="button" id="btn-vruler" class="chip-btn" aria-pressed="false">垂直尺</button>
+        </div>
+      </section>
+
+      <!-- Bottom Control Deck -->
+      <section class="control-deck" aria-label="光學參數與顯示控制">
+        <!-- Column 1: Element & Object -->
+        <div class="deck-card">
+          <div class="deck-row">
+            <span class="deck-title">元件</span>
+            <div id="element-selector" class="seg-group"></div>
+          </div>
+          <div class="deck-row">
+            <span class="deck-title">物體</span>
+            <div id="object-selector" class="seg-group"></div>
+          </div>
+        </div>
+
+        <!-- Column 2: Optical Parameters -->
+        <div class="deck-card deck-params">
+          <div class="deck-header-row">
+            <span class="deck-title">光學參數</span>
+            <div id="param-mode-toggle" class="mini-seg">
+              <button type="button" class="mini-seg-btn is-active" data-param-mode="direct">直接焦距</button>
+              <button type="button" class="mini-seg-btn" data-param-mode="indirect">曲率／折射率</button>
+            </div>
+          </div>
+          <div id="param-sliders" class="slider-stack"></div>
+        </div>
+
+        <!-- Column 3: Rays & Layer Toggles -->
+        <div class="deck-card">
+          <div class="deck-row">
+            <span class="deck-title">光線</span>
+            <div id="ray-selector" class="seg-group">
+              <button type="button" class="seg-btn" data-ray="principal">主光線</button>
+              <button type="button" class="seg-btn" data-ray="marginal">邊緣</button>
+              <button type="button" class="seg-btn" data-ray="many">多道</button>
+              <button type="button" class="seg-btn" data-ray="none">無</button>
+            </div>
+          </div>
+          <div class="deck-row">
+            <span class="deck-title">顯示</span>
+            <div id="layer-toggles" class="chip-wrap"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Quiz Mode Workspace -->
+    <main id="quiz-workspace" class="workspace quiz-workspace" hidden>
+      <!-- Level Selection Hub -->
+      <section id="quiz-hub" class="quiz-hub">
+        <div class="quiz-hub-header">
+          <div>
+            <h2>幾何光學分關挑戰</h2>
+            <p class="quiz-hub-sub">所有關卡皆可自由點選練習；答錯將提供提示並可重試，依首次答對率頒發星等。</p>
+          </div>
+          <button type="button" id="btn-reset-quiz-progress" class="danger-outline-btn">重設星等進度</button>
+        </div>
+        <div id="quiz-level-grid" class="quiz-level-grid"></div>
+      </section>
+
+      <!-- Active Quiz Play Screen -->
+      <section id="quiz-play" class="quiz-play" hidden>
+        <div class="quiz-topbar">
+          <button type="button" id="btn-quiz-back" class="icon-btn">← 關卡選單</button>
+          <div class="quiz-progress-meta">
+            <span id="quiz-level-name" class="quiz-level-title"></span>
+            <span id="quiz-type-badge" class="quiz-type-badge"></span>
+            <span id="quiz-counter" class="quiz-counter"></span>
+          </div>
+        </div>
+
+        <div id="quiz-prompt" class="quiz-prompt"></div>
+
+        <div class="stage-container quiz-stage-container" aria-label="測驗光學舞台">
+          <svg
+            id="quiz-svg"
+            class="optics-svg"
+            viewBox="-320 -165 640 330"
+            preserveAspectRatio="xMidYMid meet"
+            role="img"
+            aria-label="測驗光路圖"
+          ></svg>
+          <div id="quiz-hit-layer" class="hit-layer"></div>
+        </div>
+
+        <div id="quiz-answer-panel" class="quiz-answer-panel"></div>
+      </section>
+
+      <!-- Quiz Level Completion Summary -->
+      <section id="quiz-summary" class="quiz-summary" hidden></section>
+    </main>
+
+    <!-- Help / Guide Modal -->
+    <div id="help-modal" class="modal-backdrop" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+        <div class="modal-header">
+          <h2 id="help-modal-title">操作說明與物理模型</h2>
+          <button type="button" id="btn-close-help" class="icon-btn" aria-label="關閉說明">✕</button>
+        </div>
+        <div class="modal-body">
+          <ul>
+            <li><strong>直接拖曳</strong>：在光學舞台上拖曳蠟燭、箭頭、企鵝或燈泡可自由改變物距與高度；於直接焦距模式下也可直接拖曳 <strong>F</strong> 標記調整焦距。</li>
+            <li><strong>光源與紙屏</strong>：在透鏡分頁選擇「光源」後，拖曳右側紙屏觀察清晰實像與散焦光斑變化。</li>
+            <li><strong>課堂提問模式</strong>：點選資訊列右側「隱藏資訊」可先遮蔽物體位置、成像位置與性質，待討論後再一鍵揭曉。</li>
+            <li><strong>模型邊界說明</strong>：本教具採理想薄透鏡與近軸面鏡公式；物體置於焦點上（p = F）出射光平行不成像，數值欄顯示「—」；不建模厚透鏡球面像差與波長色散。</li>
+            <li><strong>測驗模式</strong>：包含「觀念判斷」「實作拖曳」「元件反推」三種題型，三道關卡皆可直接進入練習。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
