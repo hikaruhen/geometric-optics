@@ -605,11 +605,13 @@ export function renderPinholeSvg(svgElTarget, state, options = {}) {
 
   if (showImage) {
     const clipped3D = svgEl('g', { 'clip-path': 'url(#pinhole3DScreenClip)' });
+    // P2-3: Boost 3D screen projected image brightness & contrast so it glows vividly on the translucent screen
+    const screenImgOpacity = clamp(state.brightness * 1.32, 0.72, 1.0);
     for (const proj of state.projections) {
       if (state.clarityCode === 'hole-spot') {
         const spotG = svgEl('g', {
           filter: 'url(#pinholeBlur)',
-          opacity: state.brightness.toFixed(2),
+          opacity: screenImgOpacity.toFixed(2),
         });
         spotG.appendChild(
           draw3DHoleShape(
@@ -617,15 +619,16 @@ export function renderPinholeSvg(svgElTarget, state, options = {}) {
             proj.imgCenterY,
             clamp(state.apertureD * 0.65, 14, 34),
             state.holeShape,
-            '#fde047',
-            '#f59e0b',
-            1.2,
+            '#fef08a',
+            '#fbbf24',
+            1.4,
           ),
         );
         clipped3D.appendChild(spotG);
       } else {
         const imgWrap = svgEl('g', {
           filter: blurStd > 0.35 ? 'url(#pinholeBlur)' : null,
+          style: blurStd <= 0.35 ? 'filter: drop-shadow(0 0 3.5px rgba(254, 240, 138, 0.78));' : null,
         });
         imgWrap.appendChild(
           draw3DObjectShape({
@@ -635,7 +638,7 @@ export function renderPinholeSvg(svgElTarget, state, options = {}) {
             halfH: clamp(state.imageHeight / 2, 10, 74),
             halfW: clamp(proj.imgHalfW, 8, 44),
             invert: true,
-            opacity: state.brightness,
+            opacity: screenImgOpacity,
           }),
         );
         clipped3D.appendChild(imgWrap);

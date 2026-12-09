@@ -362,7 +362,7 @@ export function describeImageProperties({
   if (status === 'no-image') {
     return {
       code: 'no-image',
-      shortLabel: objectKind === 'lamp' ? '無法聚焦' : '平行光不成像',
+      shortLabel: objectKind === 'lamp' ? '平行光，無法成像於紙屏' : '平行光不成像',
       label: objectKind === 'lamp' ? '平行光（無法於紙屏聚焦）' : '平行光不成像',
     };
   }
@@ -371,8 +371,8 @@ export function describeImageProperties({
   }
   if (objectKind === 'lamp') {
     return imageType === 'real'
-      ? { code: 'lamp-real-focus', shortLabel: '聚焦亮點', label: '可聚焦實像亮點' }
-      : { code: 'lamp-virtual-diverge', shortLabel: '無法聚焦', label: '發散光（虛像，無法聚焦）' };
+      ? { code: 'lamp-real-focus', shortLabel: '可聚焦實像亮點', label: '可聚焦實像亮點' }
+      : { code: 'lamp-virtual-diverge', shortLabel: '虛像，無法成像於紙屏', label: '發散光（虛像，無法成像於紙屏）' };
   }
   if (Math.abs(objectY) < 1e-6) {
     return {
@@ -745,7 +745,7 @@ export function computeScreenSpot({
       spotRadius: 40,
       intensity: 0.08,
       defocusCm: null,
-      shortStatus: '無法聚焦',
+      shortStatus: '無法成像',
       statusText: '無法於紙屏聚焦',
     };
   }
@@ -761,7 +761,7 @@ export function computeScreenSpot({
       spotRadius: halfD,
       intensity: 0.05,
       defocusCm: null,
-      shortStatus: '無法聚焦',
+      shortStatus: '無法成像',
       statusText: '紙屏位於入射側',
     };
   }
@@ -776,7 +776,7 @@ export function computeScreenSpot({
       spotRadius: clamp(halfD * 0.9, 24, 68),
       intensity: 0.22,
       defocusCm: null,
-      shortStatus: '無法聚焦',
+      shortStatus: '無法成像',
       statusText: '平行光不成像，紙屏呈散射光斑',
     };
   }
@@ -791,7 +791,7 @@ export function computeScreenSpot({
       spotRadius: radius,
       intensity: clamp(14 / radius, 0.08, 0.24),
       defocusCm: null,
-      shortStatus: '無法聚焦',
+      shortStatus: '無法成像',
       statusText: '虛像無法投射聚焦於紙屏',
     };
   }
@@ -812,9 +812,70 @@ export function computeScreenSpot({
     spotRadius,
     intensity,
     defocusCm,
-    shortStatus: isFocused ? '已聚焦' : `偏離 ${Math.round(defocusCm)}cm`,
+    shortStatus: isFocused ? '已聚焦' : `失焦 ${Math.round(defocusCm)}cm`,
     statusText: isFocused
       ? '紙屏已聚焦：呈現清晰實像亮點'
       : `紙屏偏離實像位置 ${Math.round(defocusCm)} cm（光斑模糊）`,
   };
+}
+
+/**
+ * Pure helper returning element-accurate 3-color principal ray legend entries (P1-4).
+ */
+export function getPrincipalRayLegend(elementType) {
+  if (elementType === ELEMENT_TYPES.PLANE_MIRROR) {
+    return [
+      { color: '#fde047', label: '黃 垂直反射' },
+      { color: '#4ade80', label: '綠 過頂點' },
+    ];
+  }
+  if (elementType === ELEMENT_TYPES.CONCAVE_LENS) {
+    return [
+      { color: '#fde047', label: '黃 平行→延長線過F' },
+      { color: '#4ade80', label: '綠 過鏡心' },
+      { color: '#fb923c', label: '橘 射向另側F→平行' },
+    ];
+  }
+  if (elementType === ELEMENT_TYPES.CONVEX_LENS) {
+    return [
+      { color: '#fde047', label: '黃 平行→F' },
+      { color: '#4ade80', label: '綠 過鏡心' },
+      { color: '#fb923c', label: '橘 過F→平行' },
+    ];
+  }
+  if (elementType === ELEMENT_TYPES.CONVEX_MIRROR) {
+    return [
+      { color: '#fde047', label: '黃 平行→延長線過F' },
+      { color: '#4ade80', label: '綠 過頂點' },
+      { color: '#fb923c', label: '橘 射向鏡後F→平行' },
+    ];
+  }
+  return [
+    { color: '#fde047', label: '黃 平行→F' },
+    { color: '#4ade80', label: '綠 過頂點' },
+    { color: '#fb923c', label: '橘 過F→平行' },
+  ];
+}
+
+/**
+ * Pure info-strip variable formatters (P1-8): explicit p=, q=, M= symbols.
+ */
+export function formatObjectDistance(p) {
+  if (!Number.isFinite(p)) return '—';
+  return `p=${Math.round(Math.abs(p))}cm`;
+}
+
+export function formatImageDistance(img) {
+  if (!img) return '—';
+  if (img.status === 'no-image') return 'q=∞';
+  if (img.status !== 'ok' || !Number.isFinite(img.q)) return '—';
+  const suffix = img.imageType === 'virtual' ? '(虛)' : '';
+  return `q=${Math.round(Math.abs(img.q))}cm${suffix}`;
+}
+
+export function formatMagnification(img) {
+  if (!img || img.status !== 'ok' || img.absMagnification === null || !Number.isFinite(img.absMagnification)) {
+    return '—';
+  }
+  return `M=${img.absMagnification.toFixed(2)}×`;
 }

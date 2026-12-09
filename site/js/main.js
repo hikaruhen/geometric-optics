@@ -148,6 +148,7 @@ const simWorkspaceEl = document.getElementById('sim-workspace');
 const quizWorkspaceEl = document.getElementById('quiz-workspace');
 const modeButtons = Array.from(document.querySelectorAll('.tab-btn[data-mode]'));
 
+const unitMenuAnchorEl = document.querySelector('.unit-menu-anchor');
 const btnUnitMenu = document.getElementById('btn-unit-menu');
 const unitPillLabelEl = document.getElementById('unit-pill-label');
 const unitPopoverEl = document.getElementById('unit-popover');
@@ -302,12 +303,100 @@ btnFullscreen.addEventListener('click', async () => {
   }
 });
 
+function computeResponsiveViewBox(svgEl, mode, unit) {
+  const rect = svgEl.getBoundingClientRect();
+  const stageW = rect.width;
+  const stageH = rect.height;
+  // Standard 640x330 on desktop, tablets, and landscape
+  if (!stageW || !stageH || stageW > 500 || stageH <= stageW * 1.15) {
+    svgEl.setAttribute('viewBox', '-320 -165 640 330');
+    svgEl.classList.remove('is-portrait-stage');
+    delete svgEl.dataset.portrait;
+    svgEl.style.removeProperty('--portrait-label-size');
+    return;
+  }
+
+  // P1-6: Mobile portrait narrow-width stage -> tighten horizontal span around active unit core
+  // and match stage aspect vertically so graphics enlarge and backgrounds fill 100% with zero black bands!
+  let xMin = -245;
+  let xMax = 245;
+
+  if (mode === 'quiz') {
+    xMin = -255;
+    xMax = 255;
+  } else if (unit === 'lens' || unit === 'mirror') {
+    const cfg = store.state.config[unit];
+    const objX = cfg.objectX ?? -195;
+    const f = cfg.focalLengthMag ?? 80;
+    const rightNeed =
+      cfg.objectKind === 'lamp' && unit === 'lens'
+        ? Math.max(210, (cfg.screenX ?? 145) + 46)
+        : Math.max(210, Math.min(260, 2 * f + 38));
+    const leftNeed = Math.min(-230, objX - 42);
+    xMin = Math.max(-310, leftNeed);
+    xMax = Math.min(310, rightNeed);
+  } else if (unit === 'refraction') {
+    xMin = -210;
+    xMax = 210;
+  } else if (unit === 'pinhole') {
+    xMin = -205;
+    xMax = 332;
+  } else if (unit === 'prism') {
+    const cfg = store.state.config.prism;
+    if (cfg.shape === 'double-focus') {
+      xMin = -292;
+      xMax = 218;
+    } else {
+      xMin = -292;
+      xMax = 308;
+    }
+  } else if (unit === 'color') {
+    const cfg = store.state.config.color;
+    if (cfg.subMode === 'mix') {
+      xMin = -205;
+      xMax = 205;
+    } else {
+      xMin = -295;
+      xMax = 295;
+    }
+  }
+
+  const vbW = Math.max(400, xMax - xMin);
+  const vbH = Math.max(330, Math.round(vbW * (stageH / stageW)));
+  const yMin = -Math.round(vbH / 2);
+
+  svgEl.setAttribute('viewBox', `${Math.round(xMin)} ${yMin} ${Math.round(vbW)} ${vbH}`);
+  svgEl.classList.add('is-portrait-stage');
+  svgEl.dataset.portrait = '1';
+
+  // Ensure every major .svg-label renders at >= 12.2 CSS px regardless of unit span!
+  const pxPerUnit = stageW / vbW;
+  const labelSvgPx = Math.max(13.5, Math.min(21, Math.ceil(12.4 / pxPerUnit)));
+  svgEl.style.setProperty('--portrait-label-size', `${labelSvgPx}px`);
+}
+
 function syncActiveLayout() {
-  if (store.state.config.activeMode === 'quiz') {
+  const mode = store.state.config.activeMode;
+  const unit = store.state.config.activeUnit;
+  if (mode === 'quiz') {
+    const quizSvgEl = document.getElementById('quiz-svg');
+    if (quizSvgEl) {
+      const prev = quizSvgEl.dataset.portrait || '';
+      computeResponsiveViewBox(quizSvgEl, 'quiz', unit);
+      if ((quizSvgEl.dataset.portrait || '') !== prev) {
+        quizView.render();
+        return;
+      }
+    }
     quizView.syncLayout();
     return;
   }
-  const unit = store.state.config.activeUnit;
+  const prev = simSvgEl.dataset.portrait || '';
+  computeResponsiveViewBox(simSvgEl, 'explore', unit);
+  if ((simSvgEl.dataset.portrait || '') !== prev) {
+    renderAll();
+    return;
+  }
   if (unit === 'lens' || unit === 'mirror') {
     simView.syncLayout();
   } else if (extraViews[unit]) {
@@ -326,9 +415,14 @@ function renderAll() {
   const unit = store.state.config.activeUnit;
   const unitMeta = UNIT_CATALOG.find((u) => u.id === unit) || UNIT_CATALOG[3];
 
+  // P1-7: Clean Quiz Mode Top Bar (hide explore unit-menu pill and ambiguous reset button in quiz mode)
+  const isQuizMode = mode === 'quiz';
+  if (unitMenuAnchorEl) unitMenuAnchorEl.hidden = isQuizMode;
+  btnReset.hidden = isQuizMode;
+
   // Update Top Bar Unit Pill & Floating Menu
   unitPillLabelEl.textContent = unitMeta.short;
-  const menuOpen = store.state.playIntent.showUnitMenu;
+  const menuOpen = !isQuizMode && store.state.playIntent.showUnitMenu;
   unitPopoverEl.hidden = !menuOpen;
   btnUnitMenu.classList.toggle('is-open', menuOpen);
   btnUnitMenu.setAttribute('aria-expanded', String(menuOpen));
@@ -362,6 +456,8 @@ function renderAll() {
 
   if (mode === 'quiz') {
     simHitLayer.cancelActiveDrag();
+    const quizSvgEl = document.getElementById('quiz-svg');
+    if (quizSvgEl) computeResponsiveViewBox(quizSvgEl, 'quiz', unit);
     quizView.render();
     return;
   }
@@ -377,6 +473,9 @@ function renderAll() {
   extraDockEl.hidden = isLensOrMirror;
   lensMirrorDrawerEl.hidden = !isLensOrMirror;
   extraDrawerEl.hidden = isLensOrMirror;
+
+  // Apply responsive portrait viewBox BEFORE rendering SVG & syncing hit-layer!
+  computeResponsiveViewBox(simSvgEl, 'explore', unit);
 
   if (isLensOrMirror) {
     simView.render();

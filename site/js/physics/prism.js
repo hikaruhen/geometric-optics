@@ -413,7 +413,7 @@ export function computePrismScene({
   block1 = { cx: -20, cy: 36, angleDeg: 0 },
   block2 = { cx: 36, cy: -18, angleDeg: 180 },
   showInternalRefl = false,
-  screenX = 224,
+  screenX = 216,
 }) {
   const mat = PRISM_MATERIALS.find((m) => m.id === materialId) || {
     id: 'custom',
@@ -645,5 +645,83 @@ export function computePrismScene({
     dispersionSpreadDeg,
     redDeflectionDeg: redBeam ? redBeam.deflectionDeg : null,
     violetDeflectionDeg: violetBeam ? violetBeam.deflectionDeg : null,
+  };
+}
+
+/**
+ * Pure info-strip descriptor for Prism/Block unit (P1-2):
+ * Accurately reports parallel lateral shift for rectangular slabs (0.0 deg spread -> still white!)
+ * and checks actual dispersion spread for semicircular blocks.
+ */
+export function describePrismInfo(scene, cfg) {
+  if (cfg.shape === PRISM_SHAPES.DOUBLE_FOCUS) {
+    return {
+      posLabel: '雙稜鏡聚光',
+      numLabel: scene.focusPoint ? '已會聚' : '未交會',
+      propLabel: scene.focusPoint
+        ? '底對底雙稜鏡使平行光向軸會聚'
+        : '拖曳光源對準上下稜鏡觀察聚光',
+      magLabel:
+        cfg.lightMode === 'mono' && cfg.laser2WavelengthMode === 'custom'
+          ? `λ₁=${cfg.wavelengthNm} vs λ₂=${cfg.laser2WavelengthNm}nm`
+          : cfg.lightMode === 'white'
+            ? '含色散'
+            : '類凸透鏡',
+    };
+  }
+  if (scene.recombinedWhite) {
+    return {
+      posLabel: '雙稜鏡合光',
+      numLabel: '0°展角',
+      propLabel: '七色重組為白光',
+      magLabel: '平行出射',
+    };
+  }
+  if (cfg.lightMode === 'white') {
+    if (cfg.shape === PRISM_SHAPES.RECT && scene.dispersionSpreadDeg < 0.5) {
+      return {
+        posLabel: '平行側移',
+        numLabel: `展角 ${scene.dispersionSpreadDeg.toFixed(1)}°`,
+        propLabel: '出射仍為白光（色散極小）',
+        magLabel: '',
+      };
+    }
+    if (cfg.shape === PRISM_SHAPES.SEMICIRCLE && scene.dispersionSpreadDeg < 0.5) {
+      return {
+        posLabel: '無明顯色散',
+        numLabel: `展角 ${scene.dispersionSpreadDeg.toFixed(1)}°`,
+        propLabel: '近垂直介面通過（幾乎不色散）',
+        magLabel: '',
+      };
+    }
+    return {
+      posLabel: '七色色散',
+      numLabel: `展角 ${scene.dispersionSpreadDeg.toFixed(1)}°`,
+      propLabel: '紅偏折小(玻璃中較快) • 紫偏折大(較慢)',
+      magLabel: scene.focusPoint ? '兩束光會聚' : '',
+    };
+  }
+  if (cfg.lightMode === 'mono') {
+    const b0 = scene.tracedBeams[0];
+    return {
+      posLabel: '單色不色散',
+      numLabel: b0 ? `偏折 ${b0.deflectionDeg.toFixed(1)}°` : '—',
+      propLabel:
+        cfg.laser2Enabled && cfg.laser2WavelengthMode === 'custom'
+          ? `λ₁=${cfg.wavelengthNm}nm vs λ₂=${cfg.laser2WavelengthNm}nm`
+          : `折射率 n(λ)=${b0 ? b0.n.toFixed(3) : '—'}`,
+      magLabel: scene.focusPoint ? '已會聚' : '',
+    };
+  }
+  return {
+    posLabel: '多道光束',
+    numLabel:
+      cfg.shape === PRISM_SHAPES.RECT
+        ? '平行側移'
+        : cfg.shape === PRISM_SHAPES.SEMICIRCLE
+          ? '圓心直穿'
+          : '稜鏡偏折',
+    propLabel: '可拖曳元件旋轉角度',
+    magLabel: '',
   };
 }

@@ -167,14 +167,18 @@ export function renderRefractionSvg(svgElTarget, cfg, options = {}) {
       nWater: cfg.n2,
     });
 
-    // Sky (upper) & Water (lower) full-bleed
-    svgElTarget.appendChild(svgEl('rect', { x: -640, y: -360, width: 1280, height: 360, fill: mediumFill(ad.nAir) }));
-    svgElTarget.appendChild(svgEl('rect', { x: -640, y: 0, width: 1280, height: 360, fill: mediumFill(ad.nWater) }));
-    svgElTarget.appendChild(svgEl('line', { x1: -640, y1: 0, x2: 640, y2: 0, stroke: '#7dd3fc', 'stroke-width': 2.2 }));
+    // Sky (upper) & Water (lower) full-bleed across all aspect ratios including tall mobile portrait (P1-6)
+    svgElTarget.appendChild(svgEl('rect', { x: -1200, y: -1200, width: 2400, height: 1200, fill: mediumFill(ad.nAir) }));
+    svgElTarget.appendChild(svgEl('rect', { x: -1200, y: 0, width: 2400, height: 1200, fill: mediumFill(ad.nWater) }));
+    svgElTarget.appendChild(svgEl('line', { x1: -1200, y1: 0, x2: 1200, y2: 0, stroke: '#7dd3fc', 'stroke-width': 2.2 }));
 
-    // Medium labels
-    svgElTarget.appendChild(svgText(`上方：n₁ = ${ad.nAir.toFixed(2)}`, { x: -306, y: -146, fill: '#cbd5e1', 'font-size': 11.5, 'font-weight': 700, class: 'svg-label' }));
-    svgElTarget.appendChild(svgText(`水中：n₂ = ${ad.nWater.toFixed(2)}`, { x: -306, y: 154, fill: '#bae6fd', 'font-size': 11.5, 'font-weight': 700, class: 'svg-label' }));
+    // Medium labels (adapt cleanly to narrow mobile portrait viewBox)
+    const isPortrait = svgElTarget.dataset.portrait === '1';
+    const adLblX = isPortrait ? -198 : -306;
+    const adTopY = isPortrait ? -195 : -146;
+    const adBotY = isPortrait ? 205 : 154;
+    svgElTarget.appendChild(svgText(`上方：n₁ = ${ad.nAir.toFixed(2)}`, { x: adLblX, y: adTopY, fill: '#cbd5e1', 'font-size': 11.5, 'font-weight': 700, class: 'svg-label' }));
+    svgElTarget.appendChild(svgText(`水中：n₂ = ${ad.nWater.toFixed(2)}`, { x: adLblX, y: adBotY, fill: '#bae6fd', 'font-size': 11.5, 'font-weight': 700, class: 'svg-label' }));
 
     // Rays & Virtual Fish (hidden during POE!)
     if (showResult) {
@@ -258,34 +262,39 @@ export function renderRefractionSvg(svgElTarget, cfg, options = {}) {
     incidentDeg: cfg.incidentDeg,
   });
 
-  // Top & Bottom media full-bleed backgrounds
-  svgElTarget.appendChild(svgEl('rect', { x: -640, y: -360, width: 1280, height: 360, fill: mediumFill(res.n1) }));
-  svgElTarget.appendChild(svgEl('rect', { x: -640, y: 0, width: 1280, height: 360, fill: mediumFill(res.n2) }));
-  svgElTarget.appendChild(svgEl('line', { x1: -640, y1: 0, x2: 640, y2: 0, stroke: '#bae6fd', 'stroke-width': 2 }));
+  // Top & Bottom media full-bleed backgrounds across all aspect ratios including mobile portrait (P1-6)
+  svgElTarget.appendChild(svgEl('rect', { x: -1200, y: -1200, width: 2400, height: 1200, fill: mediumFill(res.n1) }));
+  svgElTarget.appendChild(svgEl('rect', { x: -1200, y: 0, width: 2400, height: 1200, fill: mediumFill(res.n2) }));
+  svgElTarget.appendChild(svgEl('line', { x1: -1200, y1: 0, x2: 1200, y2: 0, stroke: '#bae6fd', 'stroke-width': 2 }));
 
-  // Normal line at x = 0
+  const isPortrait = svgElTarget.dataset.portrait === '1';
+
+  // Normal line at x = 0 (extended full-height for portrait viewBox)
   if (cfg.showNormal !== false) {
     svgElTarget.appendChild(
       svgEl('line', {
         x1: 0,
-        y1: -160,
+        y1: -1200,
         x2: 0,
-        y2: 160,
+        y2: 1200,
         stroke: '#94a3b8',
         'stroke-width': 1.5,
         'stroke-dasharray': '6 5',
       }),
     );
-    svgElTarget.appendChild(svgText('法線', { x: 8, y: -146, fill: '#94a3b8', 'font-size': 11, 'font-weight': 700, class: 'svg-label' }));
+    svgElTarget.appendChild(svgText('法線', { x: 8, y: isPortrait ? -195 : -146, fill: '#94a3b8', 'font-size': 11, 'font-weight': 700, class: 'svg-label' }));
   }
 
-  // Medium labels (speed ratio optional)
+  // Medium labels (speed ratio optional; tucked cleanly inside portrait bounds when narrow)
   const spd1 = cfg.showSpeed !== false ? `  v=${res.v1Ratio.toFixed(2)}c` : '';
   const spd2 = cfg.showSpeed !== false ? `  v=${res.v2Ratio.toFixed(2)}c` : '';
+  const medLblX = isPortrait ? 198 : 306;
+  const medTopY = isPortrait ? -230 : -144;
+  const medBotY = isPortrait ? 235 : 152;
   svgElTarget.appendChild(
     svgText(`${res.medium1Name} n₁=${res.n1.toFixed(2)}${spd1}`, {
-      x: 306,
-      y: -144,
+      x: medLblX,
+      y: medTopY,
       'text-anchor': 'end',
       fill: '#e2e8f0',
       'font-size': 11.5,
@@ -295,8 +304,8 @@ export function renderRefractionSvg(svgElTarget, cfg, options = {}) {
   );
   svgElTarget.appendChild(
     svgText(`${res.medium2Name} n₂=${res.n2.toFixed(2)}${spd2}`, {
-      x: 306,
-      y: 152,
+      x: medLblX,
+      y: medBotY,
       'text-anchor': 'end',
       fill: '#bae6fd',
       'font-size': 11.5,
@@ -363,10 +372,12 @@ export function renderRefractionSvg(svgElTarget, cfg, options = {}) {
 
     if (!res.isTIR && res.refrDir) {
       const refrEnd = { x: res.refrDir.dx * outLen, y: res.refrDir.dy * outLen };
-      const refrOp = clamp(0.25 + res.transmittance * 0.75, 0.25, 1.0);
+      const refrOp = clamp(0.28 + res.transmittance * 0.72, 0.28, 1.0);
+      // P1-1: Uniform laser color (#f87171 / #fca5a5) across incident, reflected, and refracted beams
+      // to prevent the misconception that light changes color when entering a different medium!
       if (cfg.viewMode === 'wave') {
-        rayG.appendChild(svgEl('line', { x1: 0, y1: 0, x2: refrEnd.x, y2: -refrEnd.y, stroke: 'rgba(253,224,71,0.22)', 'stroke-width': 16 }));
-        drawWavefronts(rayG, origin, res.refrDir, outLen, res.lambda2, '#fde047', refrOp);
+        rayG.appendChild(svgEl('line', { x1: 0, y1: 0, x2: refrEnd.x, y2: -refrEnd.y, stroke: 'rgba(248,113,113,0.34)', 'stroke-width': 16 }));
+        drawWavefronts(rayG, origin, res.refrDir, outLen, res.lambda2, '#fca5a5', refrOp);
       } else {
         rayG.appendChild(
           svgEl('line', {
@@ -374,12 +385,12 @@ export function renderRefractionSvg(svgElTarget, cfg, options = {}) {
             y1: 0,
             x2: refrEnd.x,
             y2: -refrEnd.y,
-            stroke: '#fde047',
+            stroke: '#f87171',
             'stroke-width': 3,
             opacity: refrOp.toFixed(2),
           }),
         );
-        const tArr = svgRayArrow(origin, refrEnd, 0.36, '#fde047', 5.8, refrOp);
+        const tArr = svgRayArrow(origin, refrEnd, 0.36, '#f87171', 5.8, refrOp);
         if (tArr) rayG.appendChild(tArr);
       }
       if (cfg.showIntensity !== false) {
@@ -387,7 +398,7 @@ export function renderRefractionSvg(svgElTarget, cfg, options = {}) {
           svgText(`折射 ${Math.round(res.transmittance * 100)}%`, {
             x: clamp(res.refrDir.dx * intR + (cfg.showProtractor ? 16 : 0), 24, 240),
             y: clamp(-res.refrDir.dy * intR, 24, 144),
-            fill: '#fde047',
+            fill: '#fca5a5',
             'font-size': 11,
             'font-weight': 700,
             class: 'svg-label',

@@ -379,6 +379,12 @@ button:disabled {
   stroke-linejoin: round;
 }
 
+/* P1-6: Guarantee >= 11 CSS px legible SVG labels on narrow mobile portrait stages */
+.optics-svg.is-portrait-stage .svg-label {
+  font-size: var(--portrait-label-size, 15px) !important;
+  stroke-width: 4.5px;
+}
+
 .svg-label-strong {
   paint-order: stroke;
   stroke: #0f172a;

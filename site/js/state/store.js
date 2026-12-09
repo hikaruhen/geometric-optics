@@ -10,7 +10,7 @@ import { ELEMENT_TYPES, PARAM_LIMITS, clamp } from '../physics/optics.js';
 import { HOLE_SHAPES, PINHOLE_LIMITS } from '../physics/pinhole.js';
 import { REFRACTION_LIMITS } from '../physics/refraction.js';
 import { PRISM_SHAPES } from '../physics/prism.js';
-import { QUIZ_LEVELS, QUIZ_TYPES, computeStars } from '../physics/quiz-engine.js';
+import { QUIZ_LEVELS, QUIZ_TYPES, computeStars, shuffleChoices } from '../physics/quiz-engine.js';
 
 const STORAGE_KEY = 'geometric-optics-quiz-progress-v1';
 
@@ -181,12 +181,14 @@ function createLevelSession(levelId) {
   for (const q of level.questions) {
     answers[q.id] = {
       attempts: 0,
+      wrongAttempts: 0,
       solved: false,
       firstTryCorrect: false,
       selectedPosition: '',
       selectedProperty: '',
       selectedElement: '',
       selectedChoice: '',
+      shuffledChoices: q.type === QUIZ_TYPES.CHOICE && q.choices ? shuffleChoices(q.choices) : null,
       dragObjectX: q.type === QUIZ_TYPES.DRAG ? q.initialObjectX : q.objectX ?? -180,
       pinholeScreenX: q.type === QUIZ_TYPES.PINHOLE_DRAG ? q.sceneSpec.initialScreenX : 140,
       lastFeedback: '',
@@ -416,6 +418,7 @@ export function createStore() {
       ans.solved = true;
       ans.revealed = true;
     } else {
+      ans.wrongAttempts = (ans.wrongAttempts || 0) + 1;
       ans.showHint = true;
     }
     notify();

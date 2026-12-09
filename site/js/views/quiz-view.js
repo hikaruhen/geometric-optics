@@ -22,6 +22,7 @@ import {
   evaluateQuestionPhysics,
   getLevelById,
   getPositionChoicesForElement,
+  getQuizHintForAttempts,
   getSignedFocalForQuestion,
   gradeQuestion,
 } from '../physics/quiz-engine.js';
@@ -504,7 +505,8 @@ export function createQuizView(store) {
       choiceSection.innerHTML = '<span class="quiz-choice-title">選擇正確的光學現象與結論</span>';
       const choiceGrid = document.createElement('div');
       choiceGrid.className = 'quiz-choice-grid';
-      for (const c of question.choices) {
+      const displayChoices = ans.shuffledChoices || question.choices;
+      for (const c of displayChoices) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = `quiz-choice-btn${ans.selectedChoice === c.code ? ' is-selected' : ''}`;
@@ -593,10 +595,14 @@ export function createQuizView(store) {
       fb.className = `quiz-feedback ${ans.lastCorrect ? 'is-correct' : 'is-wrong'}`;
       fb.innerHTML = `<span>${ans.lastFeedback}</span>`;
       if (ans.showHint && !ans.solved) {
-        const hintEl = document.createElement('span');
-        hintEl.className = 'quiz-hint-text';
-        hintEl.textContent = `提示：${question.hint}`;
-        fb.appendChild(hintEl);
+        const hintObj = getQuizHintForAttempts(question, ans.wrongAttempts || ans.attempts);
+        if (hintObj && hintObj.text) {
+          const hintEl = document.createElement('span');
+          hintEl.className = 'quiz-hint-text';
+          hintEl.dataset.hintStage = String(hintObj.stage);
+          hintEl.textContent = `${hintObj.label}：${hintObj.text}`;
+          fb.appendChild(hintEl);
+        }
       }
       answerPanelEl.appendChild(fb);
     }

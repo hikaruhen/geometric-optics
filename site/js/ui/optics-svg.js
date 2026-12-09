@@ -689,6 +689,21 @@ function buildProjectionScreen({ screenX, screenSpot, showLabels, showSpot = tru
   }
   g.appendChild(insetG);
 
+  // Clear label above 2D circular spot preview (P1-8)
+  if (showLabels) {
+    g.appendChild(
+      textNode('紙屏光斑', {
+        x: clamp(screenX, -265, 265),
+        y: previewY - previewR - 6,
+        'text-anchor': 'middle',
+        fill: showSpot && screenSpot?.isFocused ? '#86efac' : '#cbd5e1',
+        'font-size': 10.5,
+        'font-weight': 700,
+        class: 'svg-label',
+      }),
+    );
+  }
+
   if (showLabels) {
     const labelText = showSpot && screenSpot?.isFocused ? '紙屏（已聚焦）' : '紙屏';
     g.appendChild(
@@ -956,7 +971,7 @@ export function renderOpticsSvg(svgEl, scene) {
     }),
   );
 
-  // Ideal principal-plane vertical dashed extension when any principal ray exceeds physical diameter D
+  // Ideal principal-plane vertical dashed extension when any principal ray exceeds physical diameter D (P1-3)
   const allActiveRays = [
     ...(scene.showRays && scene.rays ? scene.rays : []),
     ...(scene.showRays && scene.secondPointEnabled && scene.secondRays ? scene.secondRays : []),
@@ -967,29 +982,47 @@ export function renderOpticsSvg(svgEl, scene) {
     const maxTop = Math.max(0, ...outsideRays.map((r) => (r.yHit > halfD ? r.yHit : 0)));
     const maxBot = Math.max(0, ...outsideRays.map((r) => (r.yHit < -halfD ? -r.yHit : 0)));
     const extG = el('g', { class: 'principal-plane-extension' });
+    let extLabelY = null;
     if (maxTop > halfD) {
+      const topEnd = -clamp(maxTop + 12, halfD + 16, 158);
       extG.appendChild(
         el('line', {
           x1: 0,
           y1: -halfD,
           x2: 0,
-          y2: -clamp(maxTop + 10, halfD + 12, 158),
-          stroke: 'rgba(148, 163, 184, 0.65)',
-          'stroke-width': 1.5,
-          'stroke-dasharray': '4 4',
+          y2: topEnd,
+          stroke: 'rgba(186, 230, 253, 0.78)',
+          'stroke-width': 1.7,
+          'stroke-dasharray': '5 4',
         }),
       );
+      extLabelY = (topEnd - halfD) / 2;
     }
     if (maxBot > halfD) {
+      const botEnd = clamp(maxBot + 12, halfD + 16, 158);
       extG.appendChild(
         el('line', {
           x1: 0,
           y1: halfD,
           x2: 0,
-          y2: clamp(maxBot + 10, halfD + 12, 158),
-          stroke: 'rgba(148, 163, 184, 0.65)',
-          'stroke-width': 1.5,
-          'stroke-dasharray': '4 4',
+          y2: botEnd,
+          stroke: 'rgba(186, 230, 253, 0.78)',
+          'stroke-width': 1.7,
+          'stroke-dasharray': '5 4',
+        }),
+      );
+      if (extLabelY === null) extLabelY = (halfD + botEnd) / 2 + 4;
+    }
+    if (scene.showLabels && extLabelY !== null) {
+      extG.appendChild(
+        textNode('延伸鏡面（作圖用）', {
+          x: 8,
+          y: clamp(extLabelY, -148, 152),
+          'text-anchor': 'start',
+          fill: '#94a3b8',
+          'font-size': 10,
+          'font-weight': 700,
+          class: 'svg-label',
         }),
       );
     }
@@ -1125,7 +1158,8 @@ export function renderOpticsSvg(svgEl, scene) {
 
       const [p0, p1] = r.incident;
       const [q0, q1] = r.outgoing;
-      const isOut = Boolean(r.outsideAperture);
+      // P1-3: Principal rays ALWAYS draw crisp full-opacity solid lines (extended mirror plane carries the dashed visual cue)
+      const isOut = Boolean(r.outsideAperture) && !isPrincipalMode;
       const baseWidth = rays.length > 5 ? 1.4 : isOut ? 1.55 : 2.25;
       const lineOpacity = rays.length > 5 ? 0.68 : isOut ? 0.44 : 0.95;
       const dash = isOut ? '5 4' : null;
@@ -1345,10 +1379,22 @@ export function renderOpticsSvg(svgEl, scene) {
       }),
     );
 
-    const objLabelY = scene.objectY >= 0 ? 27 : -18;
+    // P2-1: Anti-overlap object label (avoids F / 2F markers when object sits near =F or =2F)
+    let objLabelY = scene.objectY >= 0 ? 27 : -18;
+    let objLabelX = clamp(scene.objectX, -290, 290);
+    if (!scene.hideElement && Number.isFinite(scene.focalMag) && scene.objectY >= 0) {
+      const fSides = getFocalSides(scene.elementType);
+      const nearF =
+        scene.showF && fSides.some((s) => Math.abs(scene.objectX - s * scene.focalMag) < 26);
+      const near2F =
+        scene.show2F && fSides.some((s) => Math.abs(scene.objectX - s * 2 * scene.focalMag) < 24);
+      if (nearF || near2F) {
+        objLabelY = 42;
+      }
+    }
     labelG.appendChild(
       textNode(scene.objectKind === 'lamp' ? '光源' : '物體', {
-        x: clamp(scene.objectX, -290, 290),
+        x: objLabelX,
         y: objLabelY,
         'text-anchor': 'middle',
         fill: '#fef08a',
@@ -1367,16 +1413,32 @@ export function renderOpticsSvg(svgEl, scene) {
     ) {
       const img = scene.imageResult;
       const imgTag = img.imageType === 'real' ? '實像' : '虛像';
-      const imgLabelY = img.imageY >= 0 ? 38 : -16;
-      const nearObj = Math.abs(img.imageX - scene.objectX) < 34;
+      // P2-1: ALWAYS place image label on the SAME side of the optical axis as the image itself!
+      // Inverted image (img.imageY < 0, drawn below axis) -> label BELOW image tip (positive svgY)
+      // Upright image (img.imageY >= 0, drawn above axis) -> label ABOVE image tip (negative svgY)
+      let imgLabelX = clamp(img.imageX, -286, 286);
+      let imgLabelY;
+      if (img.imageY < 0) {
+        imgLabelY = clamp(-img.imageY + 18, 28, 154);
+      } else {
+        imgLabelY = -clamp(img.imageY + 14, 24, 148);
+      }
+
+      // Avoid overlapping object graphic / flame (e.g. Concave Lens virtual image close to object)
+      const nearObjX = Math.abs(img.imageX - scene.objectX) < 42;
+      if (nearObjX && img.imageY >= 0 && scene.objectY >= 0) {
+        // Place virtual image label cleanly to the right (toward lens) or below axis away from object body
+        if (img.imageX > scene.objectX) {
+          imgLabelX = clamp(img.imageX + 18, -280, -14);
+        } else {
+          imgLabelX = clamp(img.imageX - 18, -286, 280);
+        }
+      }
+
       labelG.appendChild(
         textNode(imgTag, {
-          x: clamp(img.imageX, -290, 290),
-          y: nearObj
-            ? img.imageY < 0
-              ? clamp(-img.imageY + 18, 22, 152)
-              : -clamp(img.imageY + 12, 22, 145)
-            : imgLabelY,
+          x: imgLabelX,
+          y: imgLabelY,
           'text-anchor': 'middle',
           fill: img.imageType === 'real' ? '#fde047' : '#7dd3fc',
           'font-size': 12.5,

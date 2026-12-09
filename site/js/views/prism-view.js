@@ -11,6 +11,7 @@ import {
   PRISM_MATERIALS,
   PRISM_SHAPES,
   computePrismScene,
+  describePrismInfo,
   wavelengthToHex,
 } from '../physics/prism.js';
 import { svgBenchGrid, svgEl, svgPoeBadge, svgRayArrow, svgText } from '../ui/svg-utils.js';
@@ -262,35 +263,35 @@ export function renderPrismSvg(svgElTarget, scene, options = {}) {
             }),
           );
         }
-        // Place Red & Violet comparison labels cleanly in the RIGHT margin of the screen (zero ray overlap!)
+        // P2-4: Crisp 2-line right-margin Red & Violet speed/bend labels ("玻璃中較快/較慢")
         const src1Hits = scene.screenHits.filter((h) => h.source === 1);
         if (scene.lightMode === 'white' && src1Hits.length >= 2) {
           const redHit = src1Hits[0];
           const vioHit = src1Hits[src1Hits.length - 1];
-          const redY = clamp(-redHit.y - 2, -140, 128);
-          const vioY = Math.max(redY + 18, clamp(-vioHit.y + 8, -122, 148));
-          svgElTarget.appendChild(
-            svgText('紅：偏折小/快', {
-              x: sx + 17,
-              y: redY,
+          const redY = clamp(-redHit.y - 6, -138, 108);
+          const vioY = Math.max(redY + 28, clamp(-vioHit.y + 4, -108, 134));
+
+          const makeTwoLine = (line1, line2, yTop, fill) => {
+            const t = svgEl('text', {
+              x: sx + 16,
+              y: yTop,
               'text-anchor': 'start',
-              fill: '#fca5a5',
-              'font-size': 10.5,
+              fill,
+              'font-size': 9.8,
               'font-weight': 800,
               class: 'svg-label',
-            }),
-          );
-          svgElTarget.appendChild(
-            svgText('紫：偏折大/慢', {
-              x: sx + 17,
-              y: vioY,
-              'text-anchor': 'start',
-              fill: '#d8b4fe',
-              'font-size': 10.5,
-              'font-weight': 800,
-              class: 'svg-label',
-            }),
-          );
+            });
+            const s1 = svgEl('tspan', { x: sx + 16, dy: '0' });
+            s1.textContent = line1;
+            const s2 = svgEl('tspan', { x: sx + 16, dy: '12' });
+            s2.textContent = line2;
+            t.appendChild(s1);
+            t.appendChild(s2);
+            return t;
+          };
+
+          svgElTarget.appendChild(makeTwoLine('紅：偏折小', '（玻璃中較快）', redY, '#fca5a5'));
+          svgElTarget.appendChild(makeTwoLine('紫：偏折大', '（玻璃中較慢）', vioY, '#d8b4fe'));
         }
       }
     }
@@ -321,9 +322,37 @@ export function renderPrismSvg(svgElTarget, scene, options = {}) {
     }
 
     if (showDispersion) {
+      // P1-2: Detect spatially overlapping white-light segments (e.g. inside prism or exiting rect slab)
+      // so overlapped 7-color rays render as crisp WHITE instead of violet painting on top!
+      const whiteOverlapIdx = new Set();
+      if (isWhite && beams.length === 7) {
+        const redSegs = beams[0].segments.filter((s) => !s.isReflection);
+        const vioSegs = beams[6].segments.filter((s) => !s.isReflection);
+        const maxShared = Math.min(redSegs.length, vioSegs.length);
+        for (let k = 1; k < maxShared; k += 1) {
+          const rs = redSegs[k];
+          const vs = vioSegs[k];
+          const midRx = (rs.from.x + rs.to.x) / 2;
+          const midRy = (rs.from.y + rs.to.y) / 2;
+          const midVx = (vs.from.x + vs.to.x) / 2;
+          const midVy = (vs.from.y + vs.to.y) / 2;
+          const midSep = Math.hypot(midRx - midVx, midRy - midVy);
+          const endSep = Math.hypot(rs.to.x - vs.to.x, rs.to.y - vs.to.y);
+          if (midSep < 2.2 && endSep < 3.6) {
+            whiteOverlapIdx.add(k);
+          }
+        }
+      }
+
       for (const beam of beams) {
+        let nonReflIdx = 0;
         beam.segments.forEach((seg, idx) => {
+          const curNonRefl = seg.isReflection ? -1 : nonReflIdx++;
           if (isWhite && idx === 0) return;
+          if (isWhite && !seg.isReflection && whiteOverlapIdx.has(curNonRefl)) {
+            // Draw single crisp white beam once (on first beam red) and skip duplicate colored paint!
+            if (beam.id !== 'red') return;
+          }
           let toX = seg.to.x;
           let toY = seg.to.y;
           if (screenVisible && !seg.isReflection && seg.from.x < scene.screenX && seg.to.x > scene.screenX) {
@@ -331,23 +360,26 @@ export function renderPrismSvg(svgElTarget, scene, options = {}) {
             toX = scene.screenX;
             toY = seg.from.y + t * (seg.to.y - seg.from.y);
           }
+          const isOverlappedWhite = isWhite && !seg.isReflection && whiteOverlapIdx.has(curNonRefl);
+          const strokeCol = isOverlappedWhite ? '#f8fafc' : beam.color;
+          const strokeW = isOverlappedWhite ? 3.2 : isWhite ? 1.85 : 2.6;
           rayG.appendChild(
             svgEl('line', {
               x1: seg.from.x,
               y1: -seg.from.y,
               x2: toX,
               y2: -toY,
-              stroke: beam.color,
-              'stroke-width': isWhite ? 1.85 : 2.6,
+              stroke: strokeCol,
+              'stroke-width': strokeW,
               opacity: (seg.intensity ?? 1).toFixed(2),
             }),
           );
           if (
             !seg.isReflection &&
             idx === beam.segments.length - 1 &&
-            (!isWhite || beam.id === 'red' || beam.id === 'violet')
+            (isOverlappedWhite || !isWhite || beam.id === 'red' || beam.id === 'violet')
           ) {
-            const arr = svgRayArrow(seg.from, { x: toX, y: toY }, 0.46, beam.color, 4.5);
+            const arr = svgRayArrow(seg.from, { x: toX, y: toY }, 0.46, strokeCol, isOverlappedWhite ? 5.2 : 4.5);
             if (arr) rayG.appendChild(arr);
           }
         });
@@ -469,6 +501,21 @@ export function renderPrismSvg(svgElTarget, scene, options = {}) {
       accentColor: '#38bdf8',
       draggable,
     });
+  }
+
+  if (draggable && !poeHidden) {
+    const isPortrait = svgElTarget.dataset.portrait === '1';
+    svgElTarget.appendChild(
+      svgText(isPortrait ? '拖曳光源調位／轉角 • 黃點移 • 藍圈轉' : '操控：拖曳光源調位／轉角 • 黃點移元件 • 藍圈旋轉', {
+        x: isPortrait ? -282 : -308,
+        y: isPortrait ? 186 : 155,
+        'text-anchor': 'start',
+        fill: '#94a3b8',
+        'font-size': 9.8,
+        'font-weight': 600,
+        class: 'svg-label prism-hint-text',
+      }),
+    );
   }
 
   if (poeHidden) svgElTarget.appendChild(svgPoeBadge('課堂提問中：出射色散與會聚光路已隱藏'));
@@ -803,47 +850,12 @@ export function createPrismView(store, hitLayer) {
       infoImgNumEl.textContent = '—';
       infoImgPropEl.textContent = '提問中：點揭曉';
       infoImgMagEl.textContent = '—';
-    } else if (cfg.shape === PRISM_SHAPES.DOUBLE_FOCUS) {
-      infoImgPosEl.textContent = '雙稜鏡聚光';
-      infoImgNumEl.textContent = scene.focusPoint ? '已會聚' : '未交會';
-      infoImgPropEl.textContent = scene.focusPoint
-        ? '底對底雙稜鏡使平行光向軸會聚'
-        : '拖曳光源對準上下稜鏡觀察聚光';
-      infoImgMagEl.textContent =
-        cfg.lightMode === 'mono' && cfg.laser2WavelengthMode === 'custom'
-          ? `λ₁=${cfg.wavelengthNm} vs λ₂=${cfg.laser2WavelengthNm}nm`
-          : cfg.lightMode === 'white'
-            ? '含色散'
-            : '類凸透鏡';
-    } else if (scene.recombinedWhite) {
-      infoImgPosEl.textContent = '雙稜鏡合光';
-      infoImgNumEl.textContent = '0°展角';
-      infoImgPropEl.textContent = '七色重組為白光';
-      infoImgMagEl.textContent = '平行出射';
-    } else if (cfg.lightMode === 'white') {
-      infoImgPosEl.textContent = '七色色散';
-      infoImgNumEl.textContent = `展角 ${scene.dispersionSpreadDeg.toFixed(1)}°`;
-      infoImgPropEl.textContent = '紅偏折小(快) • 紫偏折大(慢)';
-      infoImgMagEl.textContent = scene.focusPoint ? '兩束光會聚' : '';
-    } else if (cfg.lightMode === 'mono') {
-      const b0 = scene.tracedBeams[0];
-      infoImgPosEl.textContent = '單色不色散';
-      infoImgNumEl.textContent = b0 ? `偏折 ${b0.deflectionDeg.toFixed(1)}°` : '—';
-      infoImgPropEl.textContent =
-        cfg.laser2Enabled && cfg.laser2WavelengthMode === 'custom'
-          ? `λ₁=${cfg.wavelengthNm}nm vs λ₂=${cfg.laser2WavelengthNm}nm`
-          : `折射率 n(λ)=${b0 ? b0.n.toFixed(3) : '—'}`;
-      infoImgMagEl.textContent = scene.focusPoint ? '已會聚' : '';
     } else {
-      infoImgPosEl.textContent = '多道光束';
-      infoImgNumEl.textContent =
-        cfg.shape === PRISM_SHAPES.RECT
-          ? '側向平移'
-          : cfg.shape === PRISM_SHAPES.SEMICIRCLE
-            ? '圓心直穿'
-            : '稜鏡偏折';
-      infoImgPropEl.textContent = '可拖曳元件旋轉角度';
-      infoImgMagEl.textContent = '';
+      const info = describePrismInfo(scene, cfg);
+      infoImgPosEl.textContent = info.posLabel;
+      infoImgNumEl.textContent = info.numLabel;
+      infoImgPropEl.textContent = info.propLabel;
+      infoImgMagEl.textContent = info.magLabel;
     }
 
     const isDouble = cfg.shape === PRISM_SHAPES.DOUBLE_FOCUS || cfg.shape === PRISM_SHAPES.DOUBLE_PRISM;

@@ -14,8 +14,12 @@ import {
   computeImage,
   computeOpticalParams,
   computeScreenSpot,
+  formatImageDistance,
+  formatMagnification,
+  formatObjectDistance,
   getFocalSides,
   getPresetObjectX,
+  getPrincipalRayLegend,
   isLensElement,
   traceRays,
 } from '../physics/optics.js';
@@ -66,24 +70,13 @@ export function renderRayLegend(legendEl, elementType, visible) {
     return;
   }
   legendEl.hidden = false;
-  if (elementType === ELEMENT_TYPES.PLANE_MIRROR) {
-    legendEl.innerHTML = `
-      <span class="ray-legend-item"><span class="ray-swatch" style="background:#fde047"></span>黃 垂直反射</span>
-      <span class="ray-legend-item"><span class="ray-swatch" style="background:#4ade80"></span>綠 過頂點</span>
-    `;
-  } else if (isLensElement(elementType)) {
-    legendEl.innerHTML = `
-      <span class="ray-legend-item"><span class="ray-swatch" style="background:#fde047"></span>黃 平行→F</span>
-      <span class="ray-legend-item"><span class="ray-swatch" style="background:#4ade80"></span>綠 過鏡心</span>
-      <span class="ray-legend-item"><span class="ray-swatch" style="background:#fb923c"></span>橘 過F→平行</span>
-    `;
-  } else {
-    legendEl.innerHTML = `
-      <span class="ray-legend-item"><span class="ray-swatch" style="background:#fde047"></span>黃 平行→F</span>
-      <span class="ray-legend-item"><span class="ray-swatch" style="background:#4ade80"></span>綠 過頂點</span>
-      <span class="ray-legend-item"><span class="ray-swatch" style="background:#fb923c"></span>橘 過F→平行</span>
-    `;
-  }
+  const items = getPrincipalRayLegend(elementType);
+  legendEl.innerHTML = items
+    .map(
+      (it) =>
+        `<span class="ray-legend-item"><span class="ray-swatch" style="background:${it.color}"></span>${it.label}</span>`,
+    )
+    .join('');
 }
 
 export function createSimView(store, sharedHitLayer = null) {
@@ -184,15 +177,17 @@ export function createSimView(store, sharedHitLayer = null) {
 
   function renderDynamicControlShells(benchKey, bench, params) {
     const isPlane = bench.elementType === ELEMENT_TYPES.PLANE_MIRROR;
-    const isConvexMirror = bench.elementType === ELEMENT_TYPES.CONVEX_MIRROR;
+    const isDiverging =
+      bench.elementType === ELEMENT_TYPES.CONVEX_MIRROR ||
+      bench.elementType === ELEMENT_TYPES.CONCAVE_LENS;
     const sig = `${benchKey}|${bench.elementType}|${bench.controlMode}`;
     if (sig === lastControlsSignature) return;
     lastControlsSignature = sig;
 
-    // Floating quick-jump pills inside stage bottom edge
+    // Floating quick-jump pills inside stage bottom edge (P2-2: Concave Lens & Convex Mirror use 遠/中/近)
     quickJumpGroupEl.innerHTML = '';
     if (!isPlane) {
-      const list = isConvexMirror ? CONVEX_MIRROR_PRESETS : STANDARD_PRESETS;
+      const list = isDiverging ? CONVEX_MIRROR_PRESETS : STANDARD_PRESETS;
       for (const item of list) {
         const b = document.createElement('button');
         b.type = 'button';
@@ -361,9 +356,9 @@ export function createSimView(store, sharedHitLayer = null) {
     btnToggleInfo.textContent = poeHidden ? '👁 揭曉' : '👁 提問';
     btnToggleInfo.setAttribute('aria-pressed', String(poeHidden));
 
-    // POE Rule: ALWAYS keep Object Position visible
+    // POE Rule: ALWAYS keep Object Position visible (P1-8: explicit p=, q=, M= symbols)
     infoObjPosEl.textContent = img.objectPosition.shortLabel;
-    infoObjNumEl.textContent = `${Math.round(img.p)}cm`;
+    infoObjNumEl.textContent = formatObjectDistance(img.p);
 
     if (poeHidden) {
       infoImgPosEl.textContent = '像：提問中';
@@ -375,8 +370,7 @@ export function createSimView(store, sharedHitLayer = null) {
     }
 
     infoImgPosEl.textContent = img.imagePosition.shortLabel;
-    infoImgNumEl.textContent =
-      img.status === 'ok' && Number.isFinite(img.q) ? `${Math.round(Math.abs(img.q))}cm` : '—';
+    infoImgNumEl.textContent = formatImageDistance(img);
 
     const hiddenVirt =
       img.status === 'ok' && img.imageType === 'virtual' && !bench.showVirtualImage
@@ -391,18 +385,17 @@ export function createSimView(store, sharedHitLayer = null) {
       lampScreenBadgeEl.classList.toggle('is-focused', screenSpot.isFocused);
     } else {
       lampScreenBadgeEl.hidden = true;
-      infoImgMagEl.textContent =
-        img.status === 'ok' && img.absMagnification !== null
-          ? `${img.absMagnification.toFixed(2)}×`
-          : '—';
+      infoImgMagEl.textContent = formatMagnification(img);
     }
   }
 
   function syncControlActiveStates(bench, params) {
     const isPlane = bench.elementType === ELEMENT_TYPES.PLANE_MIRROR;
-    const isConvexMirror = bench.elementType === ELEMENT_TYPES.CONVEX_MIRROR;
+    const isDiverging =
+      bench.elementType === ELEMENT_TYPES.CONVEX_MIRROR ||
+      bench.elementType === ELEMENT_TYPES.CONCAVE_LENS;
     quickJumpGroupEl.hidden = isPlane;
-    btnSnapToggle.hidden = isPlane || isConvexMirror;
+    btnSnapToggle.hidden = isPlane || isDiverging;
 
     btnSnapToggle.classList.toggle('is-active', bench.snapEnabled);
     btnSnapToggle.setAttribute('aria-pressed', String(bench.snapEnabled));

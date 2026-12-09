@@ -275,10 +275,11 @@ export function renderColorSvg(svgElTarget, cfg, options = {}) {
         'stroke-width': 2,
       }),
     );
-    // Stem + Leaves
-    svgElTarget.appendChild(svgEl('line', { x1: xObj + 7, y1: -10, x2: xObj + 7, y2: 52, stroke: lCol, 'stroke-width': 5, 'stroke-linecap': 'round' }));
-    svgElTarget.appendChild(svgEl('ellipse', { cx: xObj - 8, cy: 26, rx: 16, ry: 8, fill: lCol, stroke: '#0f172a', 'stroke-width': 1.2, transform: `rotate(-25 ${xObj - 8} 26)` }));
-    svgElTarget.appendChild(svgEl('ellipse', { cx: xObj + 22, cy: 32, rx: 16, ry: 8, fill: lCol, stroke: '#0f172a', 'stroke-width': 1.2, transform: `rotate(25 ${xObj + 22} 32)` }));
+    // Stem + Leaves (P2-5: bold dark contour ensures clear leaf silhouette even under green light on green paper)
+    svgElTarget.appendChild(svgEl('line', { x1: xObj + 7, y1: -10, x2: xObj + 7, y2: 52, stroke: '#0f172a', 'stroke-width': 8.2, 'stroke-linecap': 'round' }));
+    svgElTarget.appendChild(svgEl('line', { x1: xObj + 7, y1: -10, x2: xObj + 7, y2: 52, stroke: lCol, 'stroke-width': 4.8, 'stroke-linecap': 'round' }));
+    svgElTarget.appendChild(svgEl('ellipse', { cx: xObj - 8, cy: 26, rx: 16, ry: 8, fill: lCol, stroke: '#0f172a', 'stroke-width': 2.2, transform: `rotate(-25 ${xObj - 8} 26)` }));
+    svgElTarget.appendChild(svgEl('ellipse', { cx: xObj + 22, cy: 32, rx: 16, ry: 8, fill: lCol, stroke: '#0f172a', 'stroke-width': 2.2, transform: `rotate(25 ${xObj + 22} 32)` }));
     // Flower Petals
     for (let k = 0; k < 5; k += 1) {
       const ang = (k * 72 * Math.PI) / 180;
@@ -465,6 +466,7 @@ export function createColorView(store, hitLayer) {
           <button type="button" class="seg-btn" data-light-id="white">白光</button>
           <button type="button" class="seg-btn" data-light-id="red">紅光</button>
           <button type="button" class="seg-btn" data-light-id="green">綠光</button>
+          <button type="button" class="seg-btn" data-light-id="blue">藍光</button>
           <button type="button" class="seg-btn" data-light-id="yellow">黃光</button>
         </div>
         <div class="dock-group" id="col-obj-mode">
