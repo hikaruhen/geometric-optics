@@ -36,6 +36,7 @@ export function createDefaultBenchConfig(unitId) {
         diameter: PARAM_LIMITS.diameter.default,
         objectX: -195,
         objectY: 44,
+        objectAtInfinity: false,
         secondPointEnabled: false,
         secondPointX: -150,
         secondPointY: 34,
@@ -50,6 +51,8 @@ export function createDefaultBenchConfig(unitId) {
         showVRuler: false,
         hRulerPos: { x: -200, y: -120 },
         vRulerPos: { x: -265, y: 0 },
+        showStraightedge: false,
+        straightedge: { cx: 0, cy: 62, angleDeg: 0 },
         snapEnabled: true,
         showInfoCard: true,
       };
@@ -83,6 +86,8 @@ export function createDefaultBenchConfig(unitId) {
         showIntensity: true,
         showProtractor: false,
         protractorPos: { x: 0, y: 0 },
+        showStraightedge: false,
+        straightedge: { cx: 0, cy: -52, angleDeg: 0 },
         fishX: REFRACTION_LIMITS.fishX.default,
         fishDepth: REFRACTION_LIMITS.fishDepth.default,
         eyeX: REFRACTION_LIMITS.eyeX.default,
@@ -108,6 +113,8 @@ export function createDefaultBenchConfig(unitId) {
         showScreen: true,
         showNormals: false,
         showInternalRefl: false,
+        showStraightedge: false,
+        straightedge: { cx: 0, cy: -86, angleDeg: 0 },
         showInfoCard: true,
       };
     case 'color':
@@ -136,6 +143,7 @@ export function createDefaultBenchConfig(unitId) {
         diameter: PARAM_LIMITS.diameter.default,
         objectX: -195,
         objectY: 44,
+        objectAtInfinity: false,
         secondPointEnabled: false,
         secondPointX: -150,
         secondPointY: 34,
@@ -150,6 +158,8 @@ export function createDefaultBenchConfig(unitId) {
         showVRuler: false,
         hRulerPos: { x: -200, y: -120 },
         vRulerPos: { x: -265, y: 0 },
+        showStraightedge: false,
+        straightedge: { cx: 0, cy: 62, angleDeg: 0 },
         snapEnabled: true,
         showInfoCard: true,
       };
@@ -289,8 +299,14 @@ export function createStore() {
     Object.assign(bench, patch);
 
     if (unitKey === 'lens' || unitKey === 'mirror') {
-      if ('objectKind' in patch && patch.objectKind !== 'arrow' && bench.objectY < 18) {
-        bench.objectY = clamp(Math.abs(bench.objectY), 18, PARAM_LIMITS.objectHeight.max);
+      if ('objectKind' in patch) {
+        // Switching to candle/arrow/penguin exits infinity mode; switching to lamp on lens preserves infinity so teacher can focus sunlight on screen
+        if (patch.objectKind !== 'lamp' || unitKey !== 'lens') {
+          bench.objectAtInfinity = false;
+        }
+        if (patch.objectKind !== 'arrow' && bench.objectY < 18) {
+          bench.objectY = clamp(Math.abs(bench.objectY), 18, PARAM_LIMITS.objectHeight.max);
+        }
       }
       if ('controlMode' in patch) {
         const n = bench.refractiveIndex;

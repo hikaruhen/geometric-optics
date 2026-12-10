@@ -193,7 +193,7 @@ export function createHitLayer(svgEl, overlayEl) {
         dy: curWorld.y - activeDrag.startWorld.y,
       };
       if (activeDrag.spec.onDrag) {
-        activeDrag.spec.onDrag(curWorld, deltaWorld, activeDrag.startSnapshot);
+        activeDrag.spec.onDrag(curWorld, deltaWorld, activeDrag.startSnapshot, activeDrag.startWorld);
       }
     });
 
@@ -238,16 +238,16 @@ export function createHitLayer(svgEl, overlayEl) {
       const step = e.shiftKey ? 10 : 4;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        entry.spec.onNudge(-step, 0);
+        entry.spec.onNudge(-step, 0, e.shiftKey);
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        entry.spec.onNudge(step, 0);
+        entry.spec.onNudge(step, 0, e.shiftKey);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        entry.spec.onNudge(0, step);
+        entry.spec.onNudge(0, step, e.shiftKey);
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        entry.spec.onNudge(0, -step);
+        entry.spec.onNudge(0, -step, e.shiftKey);
       }
     });
 

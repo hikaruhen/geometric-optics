@@ -14,7 +14,15 @@ import {
   describePrismInfo,
   wavelengthToHex,
 } from '../physics/prism.js';
-import { svgBenchGrid, svgEl, svgPoeBadge, svgRayArrow, svgText } from '../ui/svg-utils.js';
+import {
+  createStraightedgeHitTargets,
+  svgBenchGrid,
+  svgEl,
+  svgPoeBadge,
+  svgRayArrow,
+  svgRotatableStraightedge,
+  svgText,
+} from '../ui/svg-utils.js';
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
@@ -178,6 +186,8 @@ export function renderPrismSvg(svgElTarget, scene, options = {}) {
     showDispersion = true,
     showScreen = true,
     showNormals = false,
+    showStraightedge = false,
+    straightedge = null,
     draggable = true,
     poeHidden = false,
   } = options;
@@ -519,6 +529,9 @@ export function renderPrismSvg(svgElTarget, scene, options = {}) {
   }
 
   if (poeHidden) svgElTarget.appendChild(svgPoeBadge('課堂提問中：出射色散與會聚光路已隱藏'));
+  if (showStraightedge && straightedge) {
+    svgElTarget.appendChild(svgRotatableStraightedge(straightedge));
+  }
 }
 
 export function createPrismView(store, hitLayer) {
@@ -607,11 +620,12 @@ export function createPrismView(store, hitLayer) {
         </label>
       </div>
       <div class="drawer-section">
-        <span class="drawer-label">顯示圖層</span>
+        <span class="drawer-label">顯示圖層與工具</span>
         <div class="chip-wrap">
           <button type="button" id="prism-btn-screen" class="chip-btn">白屏光譜</button>
           <button type="button" id="prism-btn-normals" class="chip-btn">法線</button>
           <button type="button" id="prism-btn-internal" class="chip-btn">內部反射</button>
+          <button type="button" id="prism-btn-straightedge" class="chip-btn" title="顯示半透明可旋轉長尺，對齊入射與偏折光線方向">旋轉長尺</button>
         </div>
       </div>
     `;
@@ -677,6 +691,9 @@ export function createPrismView(store, hitLayer) {
     });
     extraDrawerEl.querySelector('#prism-btn-internal').addEventListener('click', () => {
       store.updateBench('prism', { showInternalRefl: !store.state.config.prism.showInternalRefl });
+    });
+    extraDrawerEl.querySelector('#prism-btn-straightedge').addEventListener('click', () => {
+      store.updateBench('prism', { showStraightedge: !store.state.config.prism.showStraightedge });
     });
   }
 
@@ -817,6 +834,16 @@ export function createPrismView(store, hitLayer) {
     if (scene.blocks[0]) addBlockHandles('block1', cfg.block1, scene.blocks[0]);
     if (scene.blocks[1]) addBlockHandles('block2', cfg.block2, scene.blocks[1]);
 
+    if (cfg.showStraightedge && cfg.straightedge) {
+      targets.push(
+        ...createStraightedgeHitTargets({
+          straightedge: cfg.straightedge,
+          onChange: (next) => store.updateBench('prism', { straightedge: next }),
+          zIndexBase: 8,
+        }),
+      );
+    }
+
     hitLayer.sync(targets);
   }
 
@@ -897,11 +924,18 @@ export function createPrismView(store, hitLayer) {
     extraDrawerEl.querySelector('#prism-btn-screen').classList.toggle('is-active', cfg.showScreen);
     extraDrawerEl.querySelector('#prism-btn-normals').classList.toggle('is-active', cfg.showNormals);
     extraDrawerEl.querySelector('#prism-btn-internal').classList.toggle('is-active', cfg.showInternalRefl);
+    const pSeBtn = extraDrawerEl.querySelector('#prism-btn-straightedge');
+    if (pSeBtn) {
+      pSeBtn.classList.toggle('is-active', Boolean(cfg.showStraightedge));
+      pSeBtn.setAttribute('aria-pressed', String(Boolean(cfg.showStraightedge)));
+    }
 
     renderPrismSvg(svgElTarget, scene, {
       showDispersion: !poeHidden,
       showScreen: cfg.showScreen,
       showNormals: cfg.showNormals,
+      showStraightedge: cfg.showStraightedge,
+      straightedge: cfg.straightedge,
       draggable: true,
       poeHidden,
     });

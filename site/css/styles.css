@@ -448,6 +448,7 @@ button:disabled {
   min-height: 44px;
   padding: 0 9px;
   font-size: 0.8rem;
+  white-space: nowrap;
   background: rgba(30, 41, 59, 0.82);
   border-color: rgba(71, 85, 105, 0.7);
 }
@@ -1249,13 +1250,13 @@ button:disabled {
     padding: 3px 6px;
   }
   .quick-jump-float {
-    gap: 3px;
+    gap: 2px;
     padding: 2px 3px;
   }
   .pill-btn {
     min-width: 44px;
-    padding: 0 6px;
-    font-size: 0.74rem;
+    padding: 0 5px;
+    font-size: 0.72rem;
   }
   /* Core dock compact 3-group wrap fitting cleanly on 390px */
   .core-dock {

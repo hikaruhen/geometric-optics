@@ -25,6 +25,7 @@ import {
 } from '../physics/optics.js';
 import { renderOpticsSvg } from '../ui/optics-svg.js';
 import { createHitLayer } from '../ui/hit-layer.js';
+import { createStraightedgeHitTargets } from '../ui/svg-utils.js';
 
 const LENS_ELEMENTS = [
   { type: ELEMENT_TYPES.CONVEX_LENS, label: '凸透鏡' },
@@ -51,6 +52,7 @@ const MIRROR_OBJECTS = [
 ];
 
 const STANDARD_PRESETS = [
+  { code: 'infinity', label: '平行光(∞)' },
   { code: 'gt2f', label: '>2F' },
   { code: 'eq2f', label: '=2F' },
   { code: 'between', label: 'F~2F' },
@@ -59,18 +61,26 @@ const STANDARD_PRESETS = [
 ];
 
 const CONVEX_MIRROR_PRESETS = [
+  { code: 'infinity', label: '平行光(∞)' },
   { code: 'far', label: '遠' },
   { code: 'mid', label: '中' },
   { code: 'near', label: '近' },
 ];
 
-export function renderRayLegend(legendEl, elementType, visible) {
+const PLANE_MIRROR_PRESETS = [
+  { code: 'infinity', label: '平行光(∞)' },
+  { code: 'finite', label: '物體' },
+];
+
+export function renderRayLegend(legendEl, elementType, visible, isInfinity = false) {
   if (!visible) {
     legendEl.hidden = true;
     return;
   }
   legendEl.hidden = false;
-  const items = getPrincipalRayLegend(elementType);
+  const items = isInfinity
+    ? [{ color: '#fde047', label: '黃 平行主軸入射光束' }]
+    : getPrincipalRayLegend(elementType);
   legendEl.innerHTML = items
     .map(
       (it) =>
@@ -112,6 +122,7 @@ export function createSimView(store, sharedHitLayer = null) {
   const btnSnapToggle = document.getElementById('btn-snap-toggle');
   const btnHRuler = document.getElementById('btn-hruler');
   const btnVRuler = document.getElementById('btn-vruler');
+  const btnStraightedge = document.getElementById('btn-straightedge');
 
   let lastControlsSignature = '';
 
@@ -137,15 +148,32 @@ export function createSimView(store, sharedHitLayer = null) {
     store.updateBench(key, { showVRuler: !bench.showVRuler });
   });
 
+  if (btnStraightedge) {
+    btnStraightedge.addEventListener('click', () => {
+      const key = currentBenchKey();
+      const bench = store.state.config[key];
+      store.updateBench(key, { showStraightedge: !bench.showStraightedge });
+    });
+  }
+
   quickJumpGroupEl.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-preset]');
     if (!btn) return;
     const key = currentBenchKey();
     const bench = store.state.config[key];
+    const preset = btn.dataset.preset;
+    if (preset === 'infinity') {
+      store.updateBench(key, { objectAtInfinity: true });
+      return;
+    }
+    if (preset === 'finite') {
+      store.updateBench(key, { objectAtInfinity: false });
+      return;
+    }
     const params = computeOpticalParams(bench);
     const side = bench.objectX <= 0 ? -1 : 1;
-    const newX = getPresetObjectX(btn.dataset.preset, params.focalMag, side);
-    store.updateBench(key, { objectX: newX });
+    const newX = getPresetObjectX(preset, params.focalMag, side);
+    store.updateBench(key, { objectX: newX, objectAtInfinity: false });
   });
 
   coreSliderEl.addEventListener('input', () => {
@@ -184,18 +212,20 @@ export function createSimView(store, sharedHitLayer = null) {
     if (sig === lastControlsSignature) return;
     lastControlsSignature = sig;
 
-    // Floating quick-jump pills inside stage bottom edge (P2-2: Concave Lens & Convex Mirror use 遠/中/近)
+    // Floating quick-jump pills inside stage bottom edge (v2.3: includes 平行光(∞) on all 5 elements!)
     quickJumpGroupEl.innerHTML = '';
-    if (!isPlane) {
-      const list = isDiverging ? CONVEX_MIRROR_PRESETS : STANDARD_PRESETS;
-      for (const item of list) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'pill-btn';
-        b.dataset.preset = item.code;
-        b.textContent = item.label;
-        quickJumpGroupEl.appendChild(b);
-      }
+    const list = isPlane
+      ? PLANE_MIRROR_PRESETS
+      : isDiverging
+        ? CONVEX_MIRROR_PRESETS
+        : STANDARD_PRESETS;
+    for (const item of list) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pill-btn';
+      b.dataset.preset = item.code;
+      b.textContent = item.label;
+      quickJumpGroupEl.appendChild(b);
     }
 
     // Core dock element selector
@@ -394,7 +424,7 @@ export function createSimView(store, sharedHitLayer = null) {
     const isDiverging =
       bench.elementType === ELEMENT_TYPES.CONVEX_MIRROR ||
       bench.elementType === ELEMENT_TYPES.CONCAVE_LENS;
-    quickJumpGroupEl.hidden = isPlane;
+    quickJumpGroupEl.hidden = false;
     btnSnapToggle.hidden = isPlane || isDiverging;
 
     btnSnapToggle.classList.toggle('is-active', bench.snapEnabled);
@@ -403,6 +433,10 @@ export function createSimView(store, sharedHitLayer = null) {
     btnHRuler.setAttribute('aria-pressed', String(bench.showHRuler));
     btnVRuler.classList.toggle('is-active', bench.showVRuler);
     btnVRuler.setAttribute('aria-pressed', String(bench.showVRuler));
+    if (btnStraightedge) {
+      btnStraightedge.classList.toggle('is-active', Boolean(bench.showStraightedge));
+      btnStraightedge.setAttribute('aria-pressed', String(Boolean(bench.showStraightedge)));
+    }
 
     for (const b of elementSelectorEl.querySelectorAll('[data-elem]')) {
       b.classList.toggle('is-active', b.dataset.elem === bench.elementType);
@@ -455,85 +489,87 @@ export function createSimView(store, sharedHitLayer = null) {
     const targets = [];
     const upright = bench.objectY >= 0;
 
-    // 1. Primary object body/base: HORIZONTAL DRAG ONLY (screen-space separated from top height handle -> 0px overlap!)
-    targets.push({
-      id: 'primary-object',
-      wx: bench.objectX - 24,
-      wy: bench.objectY,
-      wWidth: 48,
-      wHeight: Math.max(24, Math.abs(bench.objectY) + 10),
-      alignY: upright ? 'top-at-wy' : 'bottom-at-wy',
-      offsetPxY: upright ? 3 : -3,
-      minWidthPx: 48,
-      minHeightPx: 46,
-      zIndex: 4,
-      cursor: 'ew-resize',
-      label: '水平拖曳物體底座改變物距（物高鎖定）',
-      enabled: true,
-      getSnapshot: () => ({ objectX: bench.objectX }),
-      onDrag: (curWorld, delta, snap) => {
-        const rawX = clamp(
-          snap.objectX + delta.dx,
-          -PARAM_LIMITS.objectDist.max,
-          -PARAM_LIMITS.objectDist.min,
-        );
-        const snapped = applyKeyPointSnap({
-          objectX: rawX,
-          focalMag: params.focalMag,
-          elementType: bench.elementType,
-          snapEnabled: bench.snapEnabled,
-        });
-        store.setEphemeral({ draggingId: 'primary-object', snappedLabel: snapped.snappedTo });
-        store.updateBench(benchKey, { objectX: snapped.objectX });
-      },
-      onCancel: (snap) => {
-        store.setEphemeral({ draggingId: null, snappedLabel: null });
-        if (snap) store.updateBench(benchKey, snap);
-      },
-      onEnd: () => {
-        store.setEphemeral({ draggingId: null, snappedLabel: null });
-      },
-      onNudge: (dx) => {
-        const nextX = clamp(bench.objectX + dx, -PARAM_LIMITS.objectDist.max, -PARAM_LIMITS.objectDist.min);
-        store.updateBench(benchKey, { objectX: nextX });
-      },
-    });
+    // 1 & 2. Primary object body/base & top height handle (finite-object mode only)
+    if (!bench.objectAtInfinity) {
+      targets.push({
+        id: 'primary-object',
+        wx: bench.objectX - 24,
+        wy: bench.objectY,
+        wWidth: 48,
+        wHeight: Math.max(24, Math.abs(bench.objectY) + 10),
+        alignY: upright ? 'top-at-wy' : 'bottom-at-wy',
+        offsetPxY: upright ? 3 : -3,
+        minWidthPx: 48,
+        minHeightPx: 46,
+        zIndex: 4,
+        cursor: 'ew-resize',
+        label: '水平拖曳物體底座改變物距（物高鎖定）',
+        enabled: true,
+        getSnapshot: () => ({ objectX: bench.objectX }),
+        onDrag: (curWorld, delta, snap) => {
+          const rawX = clamp(
+            snap.objectX + delta.dx,
+            -PARAM_LIMITS.objectDist.max,
+            -PARAM_LIMITS.objectDist.min,
+          );
+          const snapped = applyKeyPointSnap({
+            objectX: rawX,
+            focalMag: params.focalMag,
+            elementType: bench.elementType,
+            snapEnabled: bench.snapEnabled,
+          });
+          store.setEphemeral({ draggingId: 'primary-object', snappedLabel: snapped.snappedTo });
+          store.updateBench(benchKey, { objectX: snapped.objectX });
+        },
+        onCancel: (snap) => {
+          store.setEphemeral({ draggingId: null, snappedLabel: null });
+          if (snap) store.updateBench(benchKey, snap);
+        },
+        onEnd: () => {
+          store.setEphemeral({ draggingId: null, snappedLabel: null });
+        },
+        onNudge: (dx) => {
+          const nextX = clamp(bench.objectX + dx, -PARAM_LIMITS.objectDist.max, -PARAM_LIMITS.objectDist.min);
+          store.updateBench(benchKey, { objectX: nextX });
+        },
+      });
 
-    // 2. Top height handle: VERTICAL DRAG ONLY (0px overlap with primary-object on ALL viewports!)
-    targets.push({
-      id: 'primary-object-height',
-      wx: bench.objectX - 18,
-      wy: bench.objectY,
-      wWidth: 36,
-      wHeight: 24,
-      alignY: upright ? 'bottom-at-wy' : 'top-at-wy',
-      offsetPxY: upright ? 1 : -1,
-      minWidthPx: 46,
-      minHeightPx: 46,
-      zIndex: 6,
-      cursor: 'ns-resize',
-      label: '上下拖曳頂端圓點調整物高',
-      enabled: true,
-      getSnapshot: () => ({ objectY: bench.objectY }),
-      onDrag: (curWorld, delta, snap) => {
-        const minY = bench.objectKind === 'arrow' ? PARAM_LIMITS.objectHeight.min : 18;
-        const nextY = clamp(snap.objectY + delta.dy, minY, PARAM_LIMITS.objectHeight.max);
-        store.setEphemeral({ draggingId: 'primary-object-height', snappedLabel: null });
-        store.updateBench(benchKey, { objectY: nextY });
-      },
-      onCancel: (snap) => {
-        store.setEphemeral({ draggingId: null, snappedLabel: null });
-        if (snap) store.updateBench(benchKey, snap);
-      },
-      onEnd: () => {
-        store.setEphemeral({ draggingId: null, snappedLabel: null });
-      },
-      onNudge: (dx, dy) => {
-        const minY = bench.objectKind === 'arrow' ? PARAM_LIMITS.objectHeight.min : 18;
-        const nextY = clamp(bench.objectY + dy, minY, PARAM_LIMITS.objectHeight.max);
-        store.updateBench(benchKey, { objectY: nextY });
-      },
-    });
+      // 2. Top height handle: VERTICAL DRAG ONLY (0px overlap with primary-object on ALL viewports!)
+      targets.push({
+        id: 'primary-object-height',
+        wx: bench.objectX - 18,
+        wy: bench.objectY,
+        wWidth: 36,
+        wHeight: 24,
+        alignY: upright ? 'bottom-at-wy' : 'top-at-wy',
+        offsetPxY: upright ? 1 : -1,
+        minWidthPx: 46,
+        minHeightPx: 46,
+        zIndex: 6,
+        cursor: 'ns-resize',
+        label: '上下拖曳頂端圓點調整物高',
+        enabled: true,
+        getSnapshot: () => ({ objectY: bench.objectY }),
+        onDrag: (curWorld, delta, snap) => {
+          const minY = bench.objectKind === 'arrow' ? PARAM_LIMITS.objectHeight.min : 18;
+          const nextY = clamp(snap.objectY + delta.dy, minY, PARAM_LIMITS.objectHeight.max);
+          store.setEphemeral({ draggingId: 'primary-object-height', snappedLabel: null });
+          store.updateBench(benchKey, { objectY: nextY });
+        },
+        onCancel: (snap) => {
+          store.setEphemeral({ draggingId: null, snappedLabel: null });
+          if (snap) store.updateBench(benchKey, snap);
+        },
+        onEnd: () => {
+          store.setEphemeral({ draggingId: null, snappedLabel: null });
+        },
+        onNudge: (dx, dy) => {
+          const minY = bench.objectKind === 'arrow' ? PARAM_LIMITS.objectHeight.min : 18;
+          const nextY = clamp(bench.objectY + dy, minY, PARAM_LIMITS.objectHeight.max);
+          store.updateBench(benchKey, { objectY: nextY });
+        },
+      });
+    }
 
     // 3. Focal Point F handle(s)
     const focalSides = getFocalSides(bench.elementType);
@@ -611,8 +647,8 @@ export function createSimView(store, sharedHitLayer = null) {
       });
     }
 
-    // 5. Second point
-    if (bench.secondPointEnabled) {
+    // 5. Second point (finite-object mode only)
+    if (bench.secondPointEnabled && !bench.objectAtInfinity) {
       targets.push({
         id: 'second-point',
         wx: bench.secondPointX - 16,
@@ -695,6 +731,17 @@ export function createSimView(store, sharedHitLayer = null) {
       });
     }
 
+    // 7. Shared Rotatable Straightedge (v2.3)
+    if (bench.showStraightedge && bench.straightedge) {
+      targets.push(
+        ...createStraightedgeHitTargets({
+          straightedge: bench.straightedge,
+          onChange: (next) => store.updateBench(benchKey, { straightedge: next }),
+          zIndexBase: 8,
+        }),
+      );
+    }
+
     hitLayer.sync(targets);
   }
 
@@ -706,6 +753,7 @@ export function createSimView(store, sharedHitLayer = null) {
     const bench = store.state.config[tab];
     const params = computeOpticalParams(bench);
     const poeHidden = !bench.showInfoCard;
+    const isInf = Boolean(bench.objectAtInfinity);
 
     const imageResult = computeImage({
       elementType: bench.elementType,
@@ -714,14 +762,16 @@ export function createSimView(store, sharedHitLayer = null) {
       objectY: bench.objectY,
       diameter: params.diameter,
       objectKind: bench.objectKind,
+      objectAtInfinity: isInf,
     });
 
     const activeScreenX =
       bench.objectKind === 'lamp' && isLensElement(bench.elementType) ? bench.screenX : null;
 
-    const rays = poeHidden
-      ? []
-      : traceRays({
+    // In POE + Infinity mode, keep incident parallel beam visible and hide outgoing rays/extensions/focus
+    const shouldTracePrimary = bench.rayMode !== 'none' && (!poeHidden || isInf);
+    const rays = shouldTracePrimary
+      ? traceRays({
           elementType: bench.elementType,
           signedF: params.signedF,
           diameter: params.diameter,
@@ -730,11 +780,13 @@ export function createSimView(store, sharedHitLayer = null) {
           rayMode: bench.rayMode,
           imageResult,
           screenX: activeScreenX,
-        });
+          objectAtInfinity: isInf,
+        })
+      : [];
 
     let secondImageResult = null;
     let secondRays = [];
-    if (bench.secondPointEnabled && !poeHidden) {
+    if (bench.secondPointEnabled && !poeHidden && !isInf) {
       secondImageResult = computeImage({
         elementType: bench.elementType,
         signedF: params.signedF,
@@ -769,8 +821,13 @@ export function createSimView(store, sharedHitLayer = null) {
     syncControlActiveStates(bench, params);
     updateInfoStrip(bench, imageResult, screenSpot);
 
-    const showRaysNow = !poeHidden && bench.rayMode !== 'none';
-    renderRayLegend(rayLegendEl, bench.elementType, showRaysNow && bench.rayMode === 'principal');
+    const showRaysNow = shouldTracePrimary;
+    renderRayLegend(
+      rayLegendEl,
+      bench.elementType,
+      !poeHidden && bench.rayMode !== 'none' && (isInf || bench.rayMode === 'principal'),
+      isInf,
+    );
 
     renderOpticsSvg(svgEl, {
       elementType: bench.elementType,
@@ -779,6 +836,8 @@ export function createSimView(store, sharedHitLayer = null) {
       objectKind: bench.objectKind,
       objectX: bench.objectX,
       objectY: bench.objectY,
+      objectAtInfinity: isInf,
+      hideOutgoingRays: poeHidden && isInf,
       imageResult,
       rays,
       rayMode: bench.rayMode,
@@ -800,16 +859,24 @@ export function createSimView(store, sharedHitLayer = null) {
       showVRuler: bench.showVRuler,
       hRulerPos: bench.hRulerPos,
       vRulerPos: bench.vRulerPos,
+      showStraightedge: bench.showStraightedge,
+      straightedge: bench.straightedge,
       hideElement: false,
       snappedLabel: store.state.ephemeral.snappedLabel,
-      draggableObject: true,
-      draggableHeight: true,
+      draggableObject: !isInf,
+      draggableHeight: !isInf,
       draggableFocus: bench.controlMode === 'direct',
       poeHidden,
     });
 
+    const isPlane = bench.elementType === ELEMENT_TYPES.PLANE_MIRROR;
     for (const btn of quickJumpGroupEl.querySelectorAll('[data-preset]')) {
-      btn.classList.toggle('is-active', btn.dataset.preset === imageResult.objectPosition.code);
+      const active = isInf
+        ? btn.dataset.preset === 'infinity'
+        : isPlane
+          ? btn.dataset.preset === 'finite'
+          : btn.dataset.preset === imageResult.objectPosition.code;
+      btn.classList.toggle('is-active', active);
     }
 
     syncHitTargets(tab, bench, params);

@@ -14,6 +14,7 @@ import {
   isLensElement,
   shouldFlipImageX,
 } from '../physics/optics.js';
+import { svgRotatableStraightedge } from './svg-utils.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -1138,6 +1139,7 @@ export function renderOpticsSvg(svgEl, scene) {
   // Plane mirror symmetry guide (perpendicular equal-distance dashed line + right angle)
   if (
     scene.elementType === ELEMENT_TYPES.PLANE_MIRROR &&
+    !scene.objectAtInfinity &&
     !scene.hideElement &&
     scene.showImage &&
     scene.showVirtualImage &&
@@ -1152,11 +1154,12 @@ export function renderOpticsSvg(svgEl, scene) {
     if (symGuide) svgEl.appendChild(symGuide);
   }
 
-  // Ray Renderer (supports 3-color Principal Rays, ideal principal-plane transparency, & plane mirror non-colliding arrows)
+  // Ray Renderer (supports 3-color Principal Rays, parallel infinity beams, POE incident-only mode, & non-colliding arrows)
   const drawRayList = (rays, isPrincipalMode, fallbackSolid, fallbackVirtual, arrowOpacity = 1) => {
     const rg = el('g', { class: 'ray-layer' });
     const arrowG = el('g', { class: 'ray-arrows', opacity: arrowOpacity });
     const isPlane = scene.elementType === ELEMENT_TYPES.PLANE_MIRROR;
+    const hideOutgoing = Boolean(scene.hideOutgoingRays);
 
     for (const r of rays) {
       const palette =
@@ -1168,8 +1171,8 @@ export function renderOpticsSvg(svgEl, scene) {
       const [q0, q1] = r.outgoing;
       // P1-3: Principal rays ALWAYS draw crisp full-opacity solid lines (extended mirror plane carries the dashed visual cue)
       const isOut = Boolean(r.outsideAperture) && !isPrincipalMode;
-      const baseWidth = rays.length > 5 ? 1.4 : isOut ? 1.55 : 2.25;
-      const lineOpacity = rays.length > 5 ? 0.68 : isOut ? 0.44 : 0.95;
+      const baseWidth = rays.length > 5 ? 1.45 : isOut ? 1.55 : 2.25;
+      const lineOpacity = rays.length > 5 ? 0.72 : isOut ? 0.44 : 0.95;
       const dash = isOut ? '5 4' : null;
 
       rg.appendChild(
@@ -1184,81 +1187,97 @@ export function renderOpticsSvg(svgEl, scene) {
           opacity: lineOpacity.toFixed(2),
         }),
       );
-      rg.appendChild(
-        el('line', {
-          x1: q0.x,
-          y1: -q0.y,
-          x2: q1.x,
-          y2: -q1.y,
-          stroke: palette.solid,
-          'stroke-width': baseWidth,
-          'stroke-dasharray': dash,
-          opacity: lineOpacity.toFixed(2),
-        }),
-      );
 
-      if (r.virtualExt && scene.showVirtualImage) {
-        const [v0, v1] = r.virtualExt;
+      if (!hideOutgoing) {
         rg.appendChild(
           el('line', {
-            x1: v0.x,
-            y1: -v0.y,
-            x2: v1.x,
-            y2: -v1.y,
-            stroke: palette.virtual,
-            'stroke-width': rays.length > 5 ? 1.15 : 1.75,
-            'stroke-dasharray': '5 4',
-            opacity: isOut ? '0.45' : '0.82',
+            x1: q0.x,
+            y1: -q0.y,
+            x2: q1.x,
+            y2: -q1.y,
+            stroke: palette.solid,
+            'stroke-width': baseWidth,
+            'stroke-dasharray': dash,
+            opacity: lineOpacity.toFixed(2),
           }),
         );
+
+        if (r.virtualExt && scene.showVirtualImage) {
+          const [v0, v1] = r.virtualExt;
+          rg.appendChild(
+            el('line', {
+              x1: v0.x,
+              y1: -v0.y,
+              x2: v1.x,
+              y2: -v1.y,
+              stroke: palette.virtual,
+              'stroke-width': rays.length > 5 ? 1.15 : 1.75,
+              'stroke-dasharray': '5 4',
+              opacity: isOut ? '0.45' : '0.82',
+            }),
+          );
+        }
       }
 
       // Collinear direction arrows on top of rays
       const arrowSize = rays.length > 5 ? 4.1 : 5.3;
       const aOpacity = isOut ? 0.55 : 1;
-      const isPlaneNormal = isPlane && r.kind === 'parallel';
+      const isPlaneNormal = isPlane && (r.kind === 'parallel' || r.kind === 'parallel-beam');
 
-      const tInc = isPlaneNormal ? 0.42 : 0.52;
+      let tInc = isPlaneNormal ? 0.42 : 0.52;
       let tOut = r.blockedByScreen ? 0.52 : 0.28;
-      if (isPlaneNormal) {
+      if (r.kind === 'parallel-beam') {
+        tInc = isPlane ? 0.35 : 0.48;
+        tOut = isPlane ? 0.25 : r.blockedByScreen ? 0.52 : 0.34;
+      } else if (isPlaneNormal) {
         // Place reflected left-pointing arrow cleanly LEFT of the object so it never collides with incident arrow
         const outLen = Math.hypot(q1.x - q0.x, q1.y - q0.y);
         tOut = outLen > 1 ? clamp((Math.abs(p0.x) + 42) / outLen, 0.2, 0.85) : 0.72;
       }
 
       const a1 = buildRayArrow(p0, p1, tInc, palette.solid, arrowSize, aOpacity);
-      const a2 = buildRayArrow(q0, q1, tOut, palette.solid, arrowSize, aOpacity);
       if (a1) arrowG.appendChild(a1);
-      if (a2) arrowG.appendChild(a2);
+      if (!hideOutgoing) {
+        const a2 = buildRayArrow(q0, q1, tOut, palette.solid, arrowSize, aOpacity);
+        if (a2) arrowG.appendChild(a2);
+      }
     }
     svgEl.appendChild(rg);
     svgEl.appendChild(arrowG);
   };
 
   if (scene.showRays && scene.rays && scene.rays.length > 0) {
-    drawRayList(scene.rays, scene.rayMode === 'principal', '#fde047', '#38bdf8', 1);
+    drawRayList(scene.rays, !scene.objectAtInfinity && scene.rayMode === 'principal', '#fde047', '#38bdf8', 1);
   }
-  if (scene.showRays && scene.secondPointEnabled && scene.secondRays && scene.secondRays.length > 0) {
+  if (
+    !scene.objectAtInfinity &&
+    scene.showRays &&
+    scene.secondPointEnabled &&
+    scene.secondRays &&
+    scene.secondRays.length > 0
+  ) {
     drawRayList(scene.secondRays, false, '#22d3ee', '#a5f3fc', 0.9);
   }
 
-  // Primary Object
-  svgEl.appendChild(
-    buildObjectGraphic({
-      kind: scene.objectKind,
-      x: scene.objectX,
-      heightY: scene.objectY,
-      isImage: false,
-      isVirtual: false,
-      flipX: false,
-      opacity: 1,
-      showDragAffordance: Boolean(scene.draggableObject),
-      showHeightHandle: Boolean(scene.draggableHeight),
-    }),
-  );
+  // Primary Object (hidden when object is at infinity — parallel beam comes from left)
+  if (!scene.objectAtInfinity) {
+    svgEl.appendChild(
+      buildObjectGraphic({
+        kind: scene.objectKind,
+        x: scene.objectX,
+        heightY: scene.objectY,
+        isImage: false,
+        isVirtual: false,
+        flipX: false,
+        opacity: 1,
+        showDragAffordance: Boolean(scene.draggableObject),
+        showHeightHandle: Boolean(scene.draggableHeight),
+      }),
+    );
+  }
 
-  // Second Point (draggable cyan-emerald dot + its image dot)
-  if (scene.secondPointEnabled) {
+  // Second Point (draggable cyan-emerald dot + its image dot; finite-object mode only)
+  if (scene.secondPointEnabled && !scene.objectAtInfinity) {
     svgEl.appendChild(
       el('circle', {
         cx: scene.secondPointX,
@@ -1309,7 +1328,49 @@ export function renderOpticsSvg(svgEl, scene) {
     const flipImgX = shouldFlipImageX(scene.elementType, img.imageType);
 
     if (shouldRenderImg && withinRenderSpan) {
-      if (scene.objectKind === 'lamp') {
+      if (img.isInfinity) {
+        // v2.3: Bright focal spot (real converging) or crisp cyan dashed virtual focal point (diverging)
+        if (img.imageType === 'real') {
+          const spotG = el('g', { class: 'infinity-real-focus-spot' });
+          spotG.appendChild(el('circle', { cx: img.imageX, cy: 0, r: 16, fill: 'url(#lampGlow)' }));
+          spotG.appendChild(
+            el('circle', {
+              cx: img.imageX,
+              cy: 0,
+              r: 6.8,
+              fill: '#fef08a',
+              stroke: '#f59e0b',
+              'stroke-width': 1.8,
+            }),
+          );
+          spotG.appendChild(el('circle', { cx: img.imageX, cy: 0, r: 3.2, fill: '#ffffff' }));
+          svgEl.appendChild(spotG);
+        } else {
+          const vSpotG = el('g', { class: 'infinity-virtual-focus-spot' });
+          vSpotG.appendChild(
+            el('circle', {
+              cx: img.imageX,
+              cy: 0,
+              r: 10.5,
+              fill: 'rgba(56, 189, 248, 0.16)',
+              stroke: '#38bdf8',
+              'stroke-width': 1.4,
+              'stroke-dasharray': '3 2.5',
+            }),
+          );
+          vSpotG.appendChild(
+            el('circle', {
+              cx: img.imageX,
+              cy: 0,
+              r: 4.5,
+              fill: '#7dd3fc',
+              stroke: '#0f172a',
+              'stroke-width': 1.2,
+            }),
+          );
+          svgEl.appendChild(vSpotG);
+        }
+      } else if (scene.objectKind === 'lamp') {
         svgEl.appendChild(
           el('circle', {
             cx: img.imageX,
@@ -1387,30 +1448,46 @@ export function renderOpticsSvg(svgEl, scene) {
       }),
     );
 
-    // P2-1: Anti-overlap object label (avoids F / 2F markers when object sits near =F or =2F)
-    let objLabelY = scene.objectY >= 0 ? 27 : -18;
-    let objLabelX = clamp(scene.objectX, -290, 290);
-    if (!scene.hideElement && Number.isFinite(scene.focalMag) && scene.objectY >= 0) {
-      const fSides = getFocalSides(scene.elementType);
-      const nearF =
-        scene.showF && fSides.some((s) => Math.abs(scene.objectX - s * scene.focalMag) < 26);
-      const near2F =
-        scene.show2F && fSides.some((s) => Math.abs(scene.objectX - s * 2 * scene.focalMag) < 24);
-      if (nearF || near2F) {
-        objLabelY = 42;
+    // P2-1: Anti-overlap object label (or clean parallel-beam indicator when object is at infinity)
+    if (scene.objectAtInfinity) {
+      const isPortrait = svgEl.dataset.portrait === '1';
+      const beamTopY = -clamp(scene.diameter * 0.44 + 18, 48, 88);
+      labelG.appendChild(
+        textNode(isPortrait ? '平行光（物於 ∞）' : '平行主軸光（物於 ∞）', {
+          x: isPortrait ? -142 : -200,
+          y: beamTopY,
+          'text-anchor': 'middle',
+          fill: '#fef08a',
+          'font-size': 11.8,
+          'font-weight': 700,
+          class: 'svg-label',
+        }),
+      );
+    } else {
+      let objLabelY = scene.objectY >= 0 ? 27 : -18;
+      let objLabelX = clamp(scene.objectX, -290, 290);
+      if (!scene.hideElement && Number.isFinite(scene.focalMag) && scene.objectY >= 0) {
+        const fSides = getFocalSides(scene.elementType);
+        const nearF =
+          scene.showF && fSides.some((s) => Math.abs(scene.objectX - s * scene.focalMag) < 26);
+        const near2F =
+          scene.show2F && fSides.some((s) => Math.abs(scene.objectX - s * 2 * scene.focalMag) < 24);
+        if (nearF || near2F) {
+          objLabelY = 42;
+        }
       }
+      labelG.appendChild(
+        textNode(scene.objectKind === 'lamp' ? '光源' : '物體', {
+          x: objLabelX,
+          y: objLabelY,
+          'text-anchor': 'middle',
+          fill: '#fef08a',
+          'font-size': 12.5,
+          'font-weight': 700,
+          class: 'svg-label',
+        }),
+      );
     }
-    labelG.appendChild(
-      textNode(scene.objectKind === 'lamp' ? '光源' : '物體', {
-        x: objLabelX,
-        y: objLabelY,
-        'text-anchor': 'middle',
-        fill: '#fef08a',
-        'font-size': 12.5,
-        'font-weight': 700,
-        class: 'svg-label',
-      }),
-    );
 
     if (
       scene.showImage &&
@@ -1420,47 +1497,63 @@ export function renderOpticsSvg(svgEl, scene) {
       Math.abs(scene.imageResult.imageX) <= 300
     ) {
       const img = scene.imageResult;
-      const imgTag = img.imageType === 'real' ? '實像' : '虛像';
-      // P2-1: ALWAYS place image label on the SAME side of the optical axis as the image itself!
-      // Inverted image (img.imageY < 0, drawn below axis) -> label BELOW image tip (positive svgY)
-      // Upright image (img.imageY >= 0, drawn above axis) -> label ABOVE image tip (negative svgY)
-      let imgLabelX = clamp(img.imageX, -286, 286);
-      let imgLabelY;
-      if (img.imageY < 0) {
-        imgLabelY = clamp(-img.imageY + 18, 28, 154);
+      if (img.isInfinity) {
+        const focusTag = img.imageType === 'real' ? '實像亮點' : '點虛像';
+        labelG.appendChild(
+          textNode(focusTag, {
+            x: clamp(img.imageX, -270, 270),
+            y: -22,
+            'text-anchor': 'middle',
+            fill: img.imageType === 'real' ? '#fde047' : '#7dd3fc',
+            'font-size': 12,
+            'font-weight': 800,
+            class: 'svg-label',
+          }),
+        );
       } else {
-        imgLabelY = -clamp(img.imageY + 14, 24, 148);
-      }
-
-      // Avoid overlapping object graphic / flame (e.g. Concave Lens virtual image close to object)
-      const nearObjX = Math.abs(img.imageX - scene.objectX) < 42;
-      if (nearObjX && img.imageY >= 0 && scene.objectY >= 0) {
-        // Place virtual image label cleanly to the right (toward lens) or below axis away from object body
-        if (img.imageX > scene.objectX) {
-          imgLabelX = clamp(img.imageX + 18, -280, -14);
+        const imgTag = img.imageType === 'real' ? '實像' : '虛像';
+        // P2-1: ALWAYS place image label on the SAME side of the optical axis as the image itself!
+        // Inverted image (img.imageY < 0, drawn below axis) -> label BELOW image tip (positive svgY)
+        // Upright image (img.imageY >= 0, drawn above axis) -> label ABOVE image tip (negative svgY)
+        let imgLabelX = clamp(img.imageX, -286, 286);
+        let imgLabelY;
+        if (img.imageY < 0) {
+          imgLabelY = clamp(-img.imageY + 18, 28, 154);
         } else {
-          imgLabelX = clamp(img.imageX - 18, -286, 280);
+          imgLabelY = -clamp(img.imageY + 14, 24, 148);
         }
-      }
 
-      labelG.appendChild(
-        textNode(imgTag, {
-          x: imgLabelX,
-          y: imgLabelY,
-          'text-anchor': 'middle',
-          fill: img.imageType === 'real' ? '#fde047' : '#7dd3fc',
-          'font-size': 12.5,
-          'font-weight': 700,
-          class: 'svg-label',
-        }),
-      );
+        // Avoid overlapping object graphic / flame (e.g. Concave Lens virtual image close to object)
+        const nearObjX = Math.abs(img.imageX - scene.objectX) < 42;
+        if (nearObjX && img.imageY >= 0 && scene.objectY >= 0) {
+          // Place virtual image label cleanly to the right (toward lens) or below axis away from object body
+          if (img.imageX > scene.objectX) {
+            imgLabelX = clamp(img.imageX + 18, -280, -14);
+          } else {
+            imgLabelX = clamp(img.imageX - 18, -286, 280);
+          }
+        }
+
+        labelG.appendChild(
+          textNode(imgTag, {
+            x: imgLabelX,
+            y: imgLabelY,
+            'text-anchor': 'middle',
+            fill: img.imageType === 'real' ? '#fde047' : '#7dd3fc',
+            'font-size': 12.5,
+            'font-weight': 700,
+            class: 'svg-label',
+          }),
+        );
+      }
     } else if (scene.showImage && scene.imageResult && scene.imageResult.status === 'no-image') {
+      const noImgText = scene.imageResult.isInfinity ? '平行反射（不聚光）' : '平行光不成像';
       labelG.appendChild(
-        textNode('平行光不成像', {
+        textNode(noImgText, {
           x: scene.imageResult.realSide * 165,
           y: -124,
           'text-anchor': 'middle',
-          fill: '#fca5a5',
+          fill: scene.imageResult.isInfinity ? '#bae6fd' : '#fca5a5',
           'font-size': 13,
           'font-weight': 800,
           class: 'svg-label',
@@ -1501,7 +1594,7 @@ export function renderOpticsSvg(svgEl, scene) {
       }),
     );
     poeG.appendChild(
-      textNode('課堂提問中：光路與成像已隱藏', {
+      textNode(scene.objectAtInfinity ? '課堂提問中：出射光與聚光已隱藏' : '課堂提問中：光路與成像已隱藏', {
         x: 209,
         y: -134,
         'text-anchor': 'middle',
@@ -1513,7 +1606,7 @@ export function renderOpticsSvg(svgEl, scene) {
     svgEl.appendChild(poeG);
   }
 
-  // Draggable Rulers on top
+  // Draggable Rulers & Shared Rotatable Straightedge on top
   if (scene.showHRuler && scene.hRulerPos) {
     svgEl.appendChild(
       buildRuler({ orientation: 'horizontal', x: scene.hRulerPos.x, y: scene.hRulerPos.y }),
@@ -1523,5 +1616,8 @@ export function renderOpticsSvg(svgEl, scene) {
     svgEl.appendChild(
       buildRuler({ orientation: 'vertical', x: scene.vRulerPos.x, y: scene.vRulerPos.y }),
     );
+  }
+  if (scene.showStraightedge && scene.straightedge) {
+    svgEl.appendChild(svgRotatableStraightedge(scene.straightedge));
   }
 }

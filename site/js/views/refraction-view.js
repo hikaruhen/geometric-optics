@@ -12,7 +12,14 @@ import {
   computeApparentDepth,
   computeInterfaceRefraction,
 } from '../physics/refraction.js';
-import { svgEl, svgPoeBadge, svgRayArrow, svgText } from '../ui/svg-utils.js';
+import {
+  createStraightedgeHitTargets,
+  svgEl,
+  svgPoeBadge,
+  svgRayArrow,
+  svgRotatableStraightedge,
+  svgText,
+} from '../ui/svg-utils.js';
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
@@ -252,6 +259,9 @@ export function renderRefractionSvg(svgElTarget, cfg, options = {}) {
     );
 
     if (poeHidden) svgElTarget.appendChild(svgPoeBadge('課堂提問中：光路與視深已隱藏'));
+    if (cfg.showStraightedge && cfg.straightedge) {
+      svgElTarget.appendChild(svgRotatableStraightedge(cfg.straightedge));
+    }
     return;
   }
 
@@ -476,9 +486,12 @@ export function renderRefractionSvg(svgElTarget, cfg, options = {}) {
   }
   svgElTarget.appendChild(lp);
 
-  // Protractor overlay
+  // Protractor & Shared Rotatable Straightedge overlays
   if (cfg.showProtractor && cfg.protractorPos) {
     svgElTarget.appendChild(drawProtractor(cfg.protractorPos.x, cfg.protractorPos.y));
+  }
+  if (cfg.showStraightedge && cfg.straightedge) {
+    svgElTarget.appendChild(svgRotatableStraightedge(cfg.straightedge));
   }
 
   if (poeHidden) svgElTarget.appendChild(svgPoeBadge('課堂提問中：折射與反射已隱藏'));
@@ -559,6 +572,7 @@ export function createRefractionView(store, hitLayer) {
         <span class="drawer-label">顯示與工具</span>
         <div class="chip-wrap">
           <button type="button" id="refr-btn-protractor" class="chip-btn">量角器</button>
+          <button type="button" id="refr-btn-straightedge" class="chip-btn" title="顯示半透明可旋轉長尺，對齊折射或視深延長光線">旋轉長尺</button>
           <button type="button" id="refr-btn-normal" class="chip-btn">法線</button>
           <button type="button" id="refr-btn-angles" class="chip-btn">角度</button>
           <button type="button" id="refr-btn-speed" class="chip-btn">光速 v/c</button>
@@ -619,6 +633,7 @@ export function createRefractionView(store, hitLayer) {
       });
     };
     bindToggle('#refr-btn-protractor', 'showProtractor');
+    bindToggle('#refr-btn-straightedge', 'showStraightedge');
     bindToggle('#refr-btn-normal', 'showNormal');
     bindToggle('#refr-btn-angles', 'showAngles');
     bindToggle('#refr-btn-speed', 'showSpeed');
@@ -719,6 +734,15 @@ export function createRefractionView(store, hitLayer) {
         onCancel: (snap) => snap && store.updateBench('refraction', snap),
       });
     }
+    if (cfg.showStraightedge && cfg.straightedge) {
+      targets.push(
+        ...createStraightedgeHitTargets({
+          straightedge: cfg.straightedge,
+          onChange: (next) => store.updateBench('refraction', { straightedge: next }),
+          zIndexBase: 8,
+        }),
+      );
+    }
     hitLayer.sync(targets);
   }
 
@@ -803,6 +827,11 @@ export function createRefractionView(store, hitLayer) {
       }
     }
     extraDrawerEl.querySelector('#refr-btn-protractor').classList.toggle('is-active', cfg.showProtractor);
+    const seBtn = extraDrawerEl.querySelector('#refr-btn-straightedge');
+    if (seBtn) {
+      seBtn.classList.toggle('is-active', Boolean(cfg.showStraightedge));
+      seBtn.setAttribute('aria-pressed', String(Boolean(cfg.showStraightedge)));
+    }
     extraDrawerEl.querySelector('#refr-btn-normal').classList.toggle('is-active', cfg.showNormal);
     extraDrawerEl.querySelector('#refr-btn-angles').classList.toggle('is-active', cfg.showAngles);
     extraDrawerEl.querySelector('#refr-btn-speed').classList.toggle('is-active', cfg.showSpeed);

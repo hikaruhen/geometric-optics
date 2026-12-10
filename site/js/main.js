@@ -21,8 +21,8 @@ const HELP_CONTENT = {
       <h3>直接拖曳與互動操作</h3>
       <ul>
         <li><strong>左右拖曳物體底座</strong>：改變物距 p（物高鎖定不誤偏）；<strong>上下拖曳頂端圓點</strong>：單獨改變物高 h。</li>
-        <li><strong>拖曳焦點 F</strong>：在直接焦距模式下調整焦距 f；點選舞台下方 <strong>&gt;2F / =2F / F~2F / =F / &lt;F</strong> 可快速跳位。</li>
-        <li><strong>光源＋紙屏</strong>：切換物體為「光源」時可拖曳右側紙屏，觀察聚焦光點與散焦模糊光斑。</li>
+        <li><strong>拖曳焦點 F 與平行光(∞)</strong>：直接焦距模式下可拖曳焦點 F；點選舞台下方 <strong>平行光(∞) / &gt;2F / =2F / F~2F / =F / &lt;F</strong> 可快速跳位（點選「平行光(∞)」可演示無窮遠平行光聚焦或發散）。</li>
+        <li><strong>光源＋紙屏與旋轉長尺</strong>：切換物體為「光源」時可拖曳右側紙屏觀察聚焦光點（搭配「平行光(∞)」可將紙屏移至 x = +f 演示太陽光聚光）；於 ⚙ 設定可開啟<strong>旋轉長尺</strong>對齊光線與焦點。</li>
         <li><strong>課堂提問（👁 提問／👁 揭曉）</strong>：隱藏像、光線與成像數據，保留物距供預測討論。</li>
       </ul>
       <h3>三條主光線與成像公式</h3>
@@ -39,7 +39,7 @@ const HELP_CONTENT = {
     html: `
       <h3>直接拖曳與互動操作</h3>
       <ul>
-        <li><strong>凹面鏡／凸面鏡／平面鏡</strong>：可於底部切換元件，並左右拖曳物體底座、上下拖曳物高圓點或焦點 F。</li>
+        <li><strong>凹面鏡／凸面鏡／平面鏡與平行光(∞)</strong>：可於底部切換元件，並點選舞台下方「平行光(∞)」演示凹面鏡聚光、凸面鏡發散與平面鏡平行反射；⚙ 設定提供<strong>旋轉長尺</strong>輔助對齊光路。</li>
         <li><strong>企鵝左右翻轉</strong>：透過不對稱企鵝物體，清楚觀察平面鏡「左右相反、正立等大虛像」與球面鏡倒立實像的差別。</li>
         <li><strong>單側焦點標示</strong>：球面鏡焦點僅位於單側（凹面鏡在鏡前實焦點、凸面鏡在鏡後虛焦點）。</li>
       </ul>
@@ -72,8 +72,8 @@ const HELP_CONTENT = {
     html: `
       <h3>直接拖曳與互動操作</h3>
       <ul>
-        <li><strong>交界面折射</strong>：拖曳雷射筆改變入射角 θ₁；可切換光線／波前模式、快速選擇介質組合，並在 ⚙ 設定開啟可拖曳的 360° 量角器。</li>
-        <li><strong>水中視深</strong>：切換子模式後，可直接拖曳水中實魚與岸上觀察者眼睛，觀察折射光與「看起來較淺」的虛像位置。</li>
+        <li><strong>交界面折射</strong>：拖曳雷射筆改變入射角 θ₁；可切換光線／波前模式、快速選擇介質組合，並在 ⚙ 設定開啟可拖曳的 360° 量角器與<strong>旋轉長尺</strong>對齊入射／折射光線方向。</li>
+        <li><strong>水中視深</strong>：切換子模式後，可直接拖曳水中實魚與岸上觀察者眼睛，並搭配<strong>旋轉長尺</strong>對齊折射光與水中虛像延長線。</li>
       </ul>
       <h3>核心原理</h3>
       <ul>
@@ -90,7 +90,7 @@ const HELP_CONTENT = {
       <ul>
         <li><strong>獨立雙光源（光源 1／光源 2）</strong>：點擊底部「光源2」可開啟第二道獨立雷射筆，自由上下拖曳位置與旋轉角度；單色模式下可在 ⚙ 設定獨立波長以同屏比較紅、紫光偏折差。</li>
         <li><strong>雙稜鏡「聚光」與「合光」</strong>：選擇「雙稜鏡」後可切換<strong>聚光（底對底上下對齊，演繹凸透鏡會聚於聚光點）</strong>與<strong>合光（牛頓倒置雙稜鏡將七色合回白光）</strong>。</li>
-        <li><strong>自由移動與旋轉</strong>：拖曳稜鏡／玻璃磚中心移動位置，拖曳外圈旋轉鈕改變角度；另有長方磚（側向平移）與半圓磚。</li>
+        <li><strong>自由移動與旋轉</strong>：拖曳稜鏡／玻璃磚中心移動位置，拖曳外圈旋轉鈕改變角度；⚙ 設定提供<strong>旋轉長尺</strong>對齊入射原方向與偏折出射光；另有長方磚（側向平移）與半圓磚。</li>
       </ul>
       <h3>核心原理</h3>
       <ul>
@@ -326,7 +326,7 @@ function computeResponsiveViewBox(svgEl, mode, unit) {
     xMax = 255;
   } else if (unit === 'lens' || unit === 'mirror') {
     const cfg = store.state.config[unit];
-    const objX = cfg.objectX ?? -195;
+    const objX = cfg.objectAtInfinity ? -205 : (cfg.objectX ?? -195);
     const f = cfg.focalLengthMag ?? 80;
     const rightNeed =
       cfg.objectKind === 'lamp' && unit === 'lens'

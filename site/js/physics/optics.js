@@ -414,17 +414,108 @@ export function computeImage({
   objectY,
   diameter = PARAM_LIMITS.diameter.default,
   objectKind = 'candle',
+  objectAtInfinity = false,
 }) {
   const meta = ELEMENT_META[elementType];
   if (!meta) {
     throw new Error(`Unknown optical element type: ${elementType}`);
   }
 
+  const brightness = clamp(Math.pow(diameter / 100, 1.35), 0.35, 1.0);
+  const focalMag = Number.isFinite(signedF) ? Math.abs(signedF) : Infinity;
+
+  // v2.3: Object at infinity (parallel beam incident horizontally from left)
+  if (objectAtInfinity) {
+    const objectSide = -1;
+    const realSide = meta.kind === 'lens' ? 1 : -1;
+    const objectPosition = {
+      code: 'infinity',
+      shortLabel: '物：無窮遠(平行光)',
+      fullLabel: '無窮遠（平行主軸光）',
+    };
+
+    if (meta.isPlane || !Number.isFinite(signedF)) {
+      return {
+        status: 'no-image',
+        isInfinity: true,
+        reason: '平行反射（不聚光）',
+        elementType,
+        objectSide,
+        realSide,
+        p: Infinity,
+        q: Infinity,
+        imageX: null,
+        imageY: null,
+        magnification: null,
+        absMagnification: null,
+        imageType: 'none',
+        orientation: null,
+        sizeRelation: null,
+        brightness,
+        objectPosition,
+        imagePosition: {
+          code: 'infinity',
+          shortLabel: '像：無窮遠',
+          label: '無窮遠（平行反射）',
+        },
+        properties: {
+          code: 'infinity-plane-parallel',
+          shortLabel: '平行反射（不聚光）',
+          label: '平行反射（不聚光）',
+        },
+      };
+    }
+
+    const isReal = meta.converging;
+    const q = isReal ? focalMag : -focalMag;
+    const imageX = realSide * q;
+    const imagePosition =
+      elementType === ELEMENT_TYPES.CONVEX_LENS
+        ? { code: 'opp-eqf', shortLabel: '像：異側焦點上(=F)', label: '異側焦點上 (= F)' }
+        : elementType === ELEMENT_TYPES.CONCAVE_LENS
+          ? { code: 'same-eqf', shortLabel: '像：同側焦點上(=F)', label: '同側焦點上 (= F)' }
+          : elementType === ELEMENT_TYPES.CONCAVE_MIRROR
+            ? { code: 'front-eqf', shortLabel: '像：鏡前焦點上(=F)', label: '鏡前焦點上 (= F)' }
+            : { code: 'behind-eqf', shortLabel: '像：鏡後焦點上(=F)', label: '鏡後焦點上 (= F)' };
+
+    const properties = isReal
+      ? {
+          code: 'infinity-real-focus',
+          shortLabel: '焦點上實像亮點（聚光）',
+          label: '焦點上實像亮點（聚光）',
+        }
+      : {
+          code: 'infinity-virtual-focus',
+          shortLabel: '焦點上點虛像（發散）',
+          label: '焦點上點虛像（發散）',
+        };
+
+    return {
+      status: 'ok',
+      isInfinity: true,
+      reason: null,
+      elementType,
+      objectSide,
+      realSide,
+      p: Infinity,
+      q,
+      imageX,
+      imageY: 0,
+      magnification: 0,
+      absMagnification: 0,
+      imageType: isReal ? 'real' : 'virtual',
+      orientation: null,
+      sizeRelation: 'point',
+      brightness,
+      objectPosition,
+      imagePosition,
+      properties,
+    };
+  }
+
   const objectSide = objectX <= 0 ? -1 : 1;
   const p = Math.abs(objectX);
-  const focalMag = Number.isFinite(signedF) ? Math.abs(signedF) : Infinity;
   const realSide = meta.kind === 'lens' ? -objectSide : objectSide;
-  const brightness = clamp(Math.pow(diameter / 100, 1.35), 0.35, 1.0);
   const objectPosition = classifyObjectPosition(p, focalMag, elementType);
 
   if (p < 1e-6) {
@@ -619,6 +710,7 @@ export function traceRays({
   imageResult = null,
   screenX = null,
   screenHalfHeight = SCREEN_HALF_HEIGHT_CM,
+  objectAtInfinity = false,
 }) {
   if (rayMode === 'none') {
     return [];
@@ -632,6 +724,7 @@ export function traceRays({
       objectX,
       objectY,
       diameter,
+      objectAtInfinity,
     });
 
   if (img.status === 'invalid') {
@@ -639,8 +732,76 @@ export function traceRays({
   }
 
   const halfD = diameter / 2;
-  const apertureLimit = halfD * 0.96;
   const focalMag = Number.isFinite(signedF) ? Math.abs(signedF) : Infinity;
+
+  // v2.3: Parallel horizontal beam from left infinity (evenly distributed inside physical diameter)
+  if (objectAtInfinity || img.isInfinity) {
+    const beamSpan = halfD * 0.88;
+    const count = rayMode === 'marginal' ? 3 : rayMode === 'many' ? 9 : 5;
+    const startX = STAGE_BOUNDS.minX - 24;
+    const rays = [];
+
+    for (let i = 0; i < count; i += 1) {
+      const t = count === 1 ? 0.5 : i / (count - 1);
+      const yHit = beamSpan - t * (2 * beamSpan);
+      const hitX = getMirrorSurfaceX(elementType, yHit, focalMag, diameter);
+      const pStart = { x: startX, y: yHit };
+      const pHit = { x: hitX, y: yHit };
+
+      let outDx;
+      let outDy;
+      let virtualExt = null;
+
+      if (elementType === ELEMENT_TYPES.PLANE_MIRROR || img.status === 'no-image') {
+        outDx = -1;
+        outDy = 0;
+      } else if (img.imageType === 'real') {
+        outDx = img.imageX - pHit.x;
+        outDy = 0 - pHit.y;
+      } else {
+        outDx = pHit.x - img.imageX;
+        outDy = pHit.y - 0;
+        virtualExt = [pHit, { x: img.imageX, y: 0 }];
+      }
+
+      if (outDx * img.realSide < 0) {
+        outDx = -outDx;
+        outDy = -outDy;
+      }
+
+      let pEnd = extendRayToBounds(pHit.x, pHit.y, outDx, outDy);
+      let blockedByScreen = false;
+
+      if (
+        typeof screenX === 'number' &&
+        Number.isFinite(screenX) &&
+        isLensElement(elementType) &&
+        (screenX - pHit.x) * (pEnd.x - pHit.x) > 0 &&
+        Math.abs(pEnd.x - pHit.x) >= Math.abs(screenX - pHit.x)
+      ) {
+        const tScreen = (screenX - pHit.x) / (pEnd.x - pHit.x);
+        const yAtScreen = pHit.y + tScreen * (pEnd.y - pHit.y);
+        if (Math.abs(yAtScreen) <= screenHalfHeight) {
+          pEnd = { x: screenX, y: yAtScreen };
+          blockedByScreen = true;
+        }
+      }
+
+      rays.push({
+        kind: 'parallel-beam',
+        yHit,
+        hitX,
+        outsideAperture: false,
+        blockedByScreen,
+        incident: [pStart, pHit],
+        outgoing: [pHit, pEnd],
+        virtualExt,
+      });
+    }
+    return rays;
+  }
+
+  const apertureLimit = halfD * 0.96;
   const hitSpecs = [];
 
   if (rayMode === 'principal') {
@@ -775,7 +936,7 @@ export function computeScreenSpot({
     };
   }
 
-  const centralY = lampY * (screenX / lampX);
+  const centralY = imageResult.isInfinity ? 0 : lampY * (screenX / lampX);
 
   if (imageResult.status === 'no-image') {
     return {
@@ -870,6 +1031,7 @@ export function getPrincipalRayLegend(elementType) {
  * Pure info-strip variable formatters (P1-8): explicit p=, q=, M= symbols.
  */
 export function formatObjectDistance(p) {
+  if (p === Infinity) return 'p=∞';
   if (!Number.isFinite(p)) return '—';
   return `p=${Math.round(Math.abs(p))}cm`;
 }
@@ -877,14 +1039,17 @@ export function formatObjectDistance(p) {
 export function formatImageDistance(img) {
   if (!img) return '—';
   if (img.status === 'no-image') return 'q=∞';
+  if (img.isInfinity) {
+    return img.imageType === 'virtual' ? 'q=|f|(虛)' : 'q=f';
+  }
   if (img.status !== 'ok' || !Number.isFinite(img.q)) return '—';
   const suffix = img.imageType === 'virtual' ? '(虛)' : '';
   return `q=${Math.round(Math.abs(img.q))}cm${suffix}`;
 }
 
 export function formatMagnification(img) {
-  if (!img || img.status !== 'ok' || img.absMagnification === null || !Number.isFinite(img.absMagnification)) {
-    return '—';
+  if (!img || img.isInfinity || img.status !== 'ok' || img.absMagnification === null || !Number.isFinite(img.absMagnification)) {
+    return img?.isInfinity ? '' : '—';
   }
   return `M=${img.absMagnification.toFixed(2)}×`;
 }
