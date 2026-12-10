@@ -12,6 +12,7 @@ import {
   getFocalSides,
   getMirrorSagitta,
   isLensElement,
+  shouldFlipImageX,
 } from '../physics/optics.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -982,9 +983,11 @@ export function renderOpticsSvg(svgEl, scene) {
     const maxTop = Math.max(0, ...outsideRays.map((r) => (r.yHit > halfD ? r.yHit : 0)));
     const maxBot = Math.max(0, ...outsideRays.map((r) => (r.yHit < -halfD ? -r.yHit : 0)));
     const extG = el('g', { class: 'principal-plane-extension' });
+    const titleY = -clamp(scene.diameter / 2 + 24, 62, 148);
+    let extLabelX = 10;
     let extLabelY = null;
     if (maxTop > halfD) {
-      const topEnd = -clamp(maxTop + 12, halfD + 16, 158);
+      const topEnd = -clamp(maxTop + 12, halfD + 18, 158);
       extG.appendChild(
         el('line', {
           x1: 0,
@@ -996,10 +999,10 @@ export function renderOpticsSvg(svgEl, scene) {
           'stroke-dasharray': '5 4',
         }),
       );
-      extLabelY = (topEnd - halfD) / 2;
+      extLabelY = clamp(topEnd + 10, -148, -halfD - 10);
     }
     if (maxBot > halfD) {
-      const botEnd = clamp(maxBot + 12, halfD + 16, 158);
+      const botEnd = clamp(maxBot + 12, halfD + 18, 158);
       extG.appendChild(
         el('line', {
           x1: 0,
@@ -1011,12 +1014,17 @@ export function renderOpticsSvg(svgEl, scene) {
           'stroke-dasharray': '5 4',
         }),
       );
-      if (extLabelY === null) extLabelY = (halfD + botEnd) / 2 + 4;
+      // Prefer bottom extension for label when available (completely separated from top element title!)
+      extLabelY = clamp((halfD + botEnd) / 2 + 4, halfD + 16, 150);
+    }
+    // If label is in top half and vertically near element title (x=0, y=titleY), offset clearly to right!
+    if (extLabelY !== null && Math.abs(extLabelY - titleY) < 22) {
+      extLabelX = 36;
     }
     if (scene.showLabels && extLabelY !== null) {
       extG.appendChild(
         textNode('延伸鏡面（作圖用）', {
-          x: 8,
+          x: extLabelX,
           y: clamp(extLabelY, -148, 152),
           'text-anchor': 'start',
           fill: '#94a3b8',
@@ -1293,12 +1301,12 @@ export function renderOpticsSvg(svgEl, scene) {
     }
   }
 
-  // Resulting Image (with horizontal mirror flip for ALL mirrors!)
-  const flipMirrorImage = !isLensElement(scene.elementType);
+  // Resulting Image (v2.2.1: real images ALWAYS rotate 180° [flipX=true]; virtual images flip in mirrors only)
   if (scene.showImage && scene.imageResult && scene.imageResult.status === 'ok') {
     const img = scene.imageResult;
     const shouldRenderImg = img.imageType === 'real' || scene.showVirtualImage;
     const withinRenderSpan = Math.abs(img.imageX) <= 345;
+    const flipImgX = shouldFlipImageX(scene.elementType, img.imageType);
 
     if (shouldRenderImg && withinRenderSpan) {
       if (scene.objectKind === 'lamp') {
@@ -1323,7 +1331,7 @@ export function renderOpticsSvg(svgEl, scene) {
             heightY: img.imageY,
             isImage: true,
             isVirtual: img.imageType === 'virtual',
-            flipX: flipMirrorImage,
+            flipX: flipImgX,
             opacity: imgOpacity,
           }),
         );

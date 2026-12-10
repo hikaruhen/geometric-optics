@@ -61,6 +61,15 @@ export function isConvergingElement(elementType) {
 }
 
 /**
+ * Determine horizontal flip (flipX) for rendered images (v2.2.1):
+ *   - Real images ALWAYS rotate 180° (vertically inverted + horizontally flipped, flipX = true)
+ *   - Virtual images flip horizontally in mirrors (face-to-face) and do NOT flip in lenses
+ */
+export function shouldFlipImageX(elementType, imageType) {
+  return !isLensElement(elementType) || imageType === 'real';
+}
+
+/**
  * Return which sides (-1 = left, +1 = right) have physical/virtual F & 2F points.
  * - Lenses: both sides [-1, 1]
  * - Concave mirror (reflecting left): mirror-front left [-1] only
